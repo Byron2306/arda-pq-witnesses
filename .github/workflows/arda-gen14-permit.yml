@@ -1,0 +1,76 @@
+name: ARDA Gen14 admission permit
+run-name: ARDA Gen14 permit ${{ inputs.permit_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      plan_b64:
+        description: Canonical activation plan JSON, base64 (must hash to ARDA_GEN14_PERMIT_PLAN_SHA256)
+        required: true
+        type: string
+      boot_id:
+        description: Live boot_id (must equal ARDA_GEN14_PERMIT_BOOT_ID)
+        required: true
+        type: string
+      context_sha256:
+        description: approved-context.json SHA-256 (must equal ARDA_GEN14_PERMIT_CONTEXT_SHA256)
+        required: true
+        type: string
+      certificate_sha256:
+        description: SHA-256 of the canonical three-witness certificate
+        required: true
+        type: string
+      rekor_bundle_sha256:
+        description: SHA-256 of the Rekor bundle for that certificate
+        required: true
+        type: string
+      permit_id:
+        description: Expected permit_id (recomputed and compared)
+        required: true
+        type: string
+      ttl_seconds:
+        description: Permit lifetime, 30-300 seconds
+        required: true
+        type: string
+        default: "300"
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: arda-gen14-permit-authority
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository_id == '1458361210' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: arda-gen14-permit-authority
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Sign one Gen14 admission permit for the approved plan, boot and context
+        env:
+          ARDA_GEN14_PERMIT_ENABLED: ${{ vars.ARDA_GEN14_PERMIT_ENABLED }}
+          ARDA_GEN14_PERMIT_APPROVED_COMMIT: ${{ vars.ARDA_GEN14_PERMIT_APPROVED_COMMIT }}
+          ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256: ${{ vars.ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256 }}
+          ARDA_GEN14_PERMIT_PLAN_SHA256: ${{ vars.ARDA_GEN14_PERMIT_PLAN_SHA256 }}
+          ARDA_GEN14_PERMIT_CONTEXT_SHA256: ${{ vars.ARDA_GEN14_PERMIT_CONTEXT_SHA256 }}
+          ARDA_GEN14_PERMIT_BOOT_ID: ${{ vars.ARDA_GEN14_PERMIT_BOOT_ID }}
+          ARDA_GEN14_PERMIT_ED25519_PKCS8_B64: ${{ secrets.ARDA_GEN14_PERMIT_ED25519_PKCS8_B64 }}
+          GITHUB_TOKEN_FOR_RUNS: ${{ github.token }}
+          ARDA_IN_PLAN_B64: ${{ inputs.plan_b64 }}
+          ARDA_IN_BOOT_ID: ${{ inputs.boot_id }}
+          ARDA_IN_CONTEXT_SHA256: ${{ inputs.context_sha256 }}
+          ARDA_IN_CERTIFICATE_SHA256: ${{ inputs.certificate_sha256 }}
+          ARDA_IN_REKOR_BUNDLE_SHA256: ${{ inputs.rekor_bundle_sha256 }}
+          ARDA_IN_PERMIT_ID: ${{ inputs.permit_id }}
+          ARDA_IN_TTL_SECONDS: ${{ inputs.ttl_seconds }}
+        run: |
+          /usr/bin/python3 -I -B tools/gen14_permit_authority.py sign \
+            --output "$RUNNER_TEMP/gen14-permit.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: arda-gen14-admission-permit
+          path: ${{ runner.temp }}/gen14-permit.json
+          if-no-files-found: error
+          retention-days: 1
