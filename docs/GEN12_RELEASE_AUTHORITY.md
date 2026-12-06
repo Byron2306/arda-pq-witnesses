@@ -119,3 +119,15 @@ fresh R13 and Ring-0 evidence before preparing any Gen14 production admission.
 ```bash
 python3 -B -m unittest discover -s tests -p test_gen12_release_authority.py -v
 ```
+
+## Re-measured Gen12 (December 2026)
+
+The 2026-11-28 trixie security updates (libc6 deb13u5, libzstd1 deb13u1) replaced four
+measured files without fs-verity, so the Gen12 boot restore refuses. The host is
+re-measured under the **same generation number 12** with a new `manifest_id` and
+`manifest_digest`. Gen14 admission pins `prior_generation == 12` and live selector 12,
+so the number must not change. `TEMPLATE_PIN` and `GEN12_MANIFEST_ID` stay empty (every
+signing path refuses with `gen12_template_not_pinned`) until the re-measured
+manifest is staged and the reviewed template is generated; they are filled in a reviewed commit.
+After merge, replace the `ARDA_GEN12_RELEASE_TEMPLATE_ZLIB_B64` environment secret with
+the new `encode-template` output and move `ARDA_RELEASE_APPROVED_COMMIT` to the merged SHA.

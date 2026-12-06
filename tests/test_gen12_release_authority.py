@@ -30,9 +30,10 @@ class ReleaseTests(unittest.TestCase):
 
     def setUp(self):
         fixture_pin = signer.sha(signer.canonical(self.p))
-        ctx = patch.object(signer, "TEMPLATE_PIN", fixture_pin)
-        self.addCleanup(ctx.stop)
-        ctx.start()
+        for name, value in (("TEMPLATE_PIN", fixture_pin), ("GEN12_MANIFEST_ID", self.p["manifest_id"])):
+            ctx = patch.object(signer, name, value)
+            self.addCleanup(ctx.stop)
+            ctx.start()
 
     def sign(self):
         return signer.issue(self.p, self.der, self.pin, "24", clock=lambda: self.now)
@@ -51,6 +52,18 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(field=field):
                 with self.assertRaisesRegex(ValueError, "reviewed_template_hash"):
                     signer.issue(dict(self.p, **{field: value}), self.der, self.pin, "24")
+
+    def test_unpinned_template_fails_closed(self):
+        with patch.object(signer, "TEMPLATE_PIN", ""), self.assertRaisesRegex(ValueError, "gen12_template_not_pinned"):
+            signer.issue(self.p, self.der, self.pin, "24")
+        with patch.object(signer, "GEN12_MANIFEST_ID", ""), self.assertRaisesRegex(ValueError, "gen12_template_not_pinned"):
+            signer.issue(self.p, self.der, self.pin, "24")
+
+    def test_generation_13_refused(self):
+        p = dict(self.p, generation=13)
+        with patch.object(signer, "TEMPLATE_PIN", signer.sha(signer.canonical(p))):
+            with self.assertRaisesRegex(ValueError, "gen12_boot_only"):
+                signer.issue(p, self.der, self.pin, "24")
 
     def test_no_gen14_or_production_even_if_template_pin_changes(self):
         for change in ({"generation": 14}, {"production_admission_authorized": True},
