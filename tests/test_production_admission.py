@@ -141,7 +141,13 @@ class AdmissionTests(unittest.TestCase):
         adapter = self.guest.coordinator.adapter
         adapter.maps = {"fixture": SimpleNamespace(info={"id": 17})}
         adapter.close = lambda: None
-        writer = host.ProtectedWriter(self.guest.journal, adapter)
+        calls = []
+
+        def admit(plan, live_adapter):  # canary gate stub: host reality is faked here
+            calls.append(plan["generation"])
+            return {"schema": host.canary_admission.SCHEMA, "verdict": "ADMIT", "reasons": [],
+                    "checked_rows": 137, "row_counts": {}, "revalidate_paths": [], "evidence_sha256": "0" * 64}
+        writer = host.ProtectedWriter(self.guest.journal, adapter, admit)
         with (patch.object(host, "database_path"),
               patch.object(host, "MeasuredProjectionGenerationStore") as write_store,
               patch.object(host, "Journal", return_value=self.guest.journal),
@@ -156,6 +162,10 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(self.guest.active_generation(), 14)
         events = [op["kind"] for op in self.guest.journal.rows()[0]["operations"]]
         self.assertLess(events.index("production_admission_evidence"), events.index("guest_selector_write"))
+        self.assertEqual(calls, [14])
+        evidence = next(op for op in self.guest.journal.rows()[0]["operations"]
+                        if op["kind"] == "production_admission_evidence")
+        self.assertEqual(evidence["details"]["canary_admission"]["verdict"], "ADMIT")
 
     def test_tampered_context_or_request_refuses(self):
         for override, reason in (({"context_sha256": "f" * 64}, "admission_context_pin"),
