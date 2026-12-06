@@ -20,7 +20,14 @@ ENVIRONMENT = "arda-release-authority"
 KEY_SECRET = "ARDA_GEN12_RELEASE_ED25519_PKCS8_B64"
 TEMPLATE_SECRET = "ARDA_GEN12_RELEASE_TEMPLATE_ZLIB_B64"
 TOKEN_SECRET = "ARDA_GEN12_ENROLLMENT_STORE_TOKEN"
-TEMPLATE_PIN = "48305e55928ab79be3357f0343b13efbc8a6b905dec25ba27edc2ef9cc8bc5ec"
+# Re-measured Gen12 (2026-12): libc6 2.41-12+deb13u5 and libzstd1 1.5.7+dfsg-1+deb13u1 replaced
+# four measured files. The generation number stays 12 because the Gen14 admission path pins
+# prior generation 12. Both values are empty (fail closed) until the re-measured manifest is
+# staged and its reviewed template generated; fill them in a reviewed commit.
+# Previous: TEMPLATE_PIN 48305e55928ab79be3357f0343b13efbc8a6b905dec25ba27edc2ef9cc8bc5ec,
+#           manifest measured-b28567e939474e3ea436872aadd9e1c3.
+TEMPLATE_PIN = ""
+GEN12_MANIFEST_ID = ""
 LEGACY_PEM_PIN = "b8119d39f6d27567f641f5d9a603074a30f31e4e55c2e06af536b9febaf69253"
 DOMAIN = b"ARDA/BOOT-DEPLOYMENT/v1\0"
 SCHEMA = "arda.gen12.detached-boot-signature.v1"
@@ -67,6 +74,8 @@ def load_file(path, cap=CAP):
 
 
 def template(raw):
+    require(re.fullmatch(r"[0-9a-f]{64}", TEMPLATE_PIN)
+            and re.fullmatch(r"measured-[0-9a-f]{32}", GEN12_MANIFEST_ID), "gen12_template_not_pinned")
     require(sha(raw) == TEMPLATE_PIN, "reviewed_template_hash")
     p = parse(raw)
     require(canonical(p) == raw and not DYNAMIC.intersection(p), "template_shape")
@@ -74,7 +83,7 @@ def template(raw):
             and p["production_admission_authorized"] is False
             and p["schema"] == "arda.boot.deployment.v1"
             and p["boot_scope_path"] == "/sys/fs/cgroup/system.slice/arda-ring0.service"
-            and p["manifest_id"] == "measured-b28567e939474e3ea436872aadd9e1c3"
+            and p["manifest_id"] == GEN12_MANIFEST_ID
             and len(p["artifacts"]) == 569, "gen12_boot_only")
     return p
 
