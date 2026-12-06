@@ -93,6 +93,25 @@ class RekorCommitmentTests(unittest.TestCase):
         self.assertFalse(result["production_authorized"])
         self.assertEqual(result["interlock"], "KEEP_CLOSED")
 
+    def test_protected_mode_uses_only_the_staged_sigstore_import(self):
+        path = self.root / "immutable-site"
+        path.mkdir()
+        package = path / "sigstore"
+        package.mkdir()
+        (package / "__init__.py").write_bytes(b"")
+        (package / "__main__.py").write_text(
+            "import sys, os\n"
+            "assert sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode\n"
+            "assert '--offline' in sys.argv and 'PYTHONPATH' not in os.environ\n"
+        )
+        receipt = self.gate.verify(self.cert_path, self.bundle_path, self.trust_path,
+                                   self.policy_path, self.policy_pin, installed_site=path)
+        self.assertTrue(receipt["transparency_verified"])
+        with self.assertRaisesRegex(ValueError, "sigstore_verification_refused"):
+            self.gate.verify(self.cert_path, self.bundle_path, self.trust_path,
+                             self.policy_path, self.policy_pin,
+                             installed_site=self.root / "missing")
+
     def test_sigstore_refusal_cannot_become_a_receipt(self):
         with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
             with self.assertRaisesRegex(ValueError, "sigstore_verification_refused"):

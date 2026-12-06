@@ -20,13 +20,18 @@ class ProjectionCoordinator:
         _need(bool(matches), 'committed_owned_inventory_required')
         return matches[-1]['inventory']
 
-    def apply(self, plan, permit):
+    def apply(self, plan, permit, *, admission_binding=None):
         adapter = self.adapter
         try:
             with self.journal.transaction(plan, permit) as tx:
                 adapter.validate_scope(plan)
                 prior = adapter.active(plan['scope_id'])
                 _need(prior == plan['prior_generation'], 'active_selector_precondition')
+                if admission_binding is not None:
+                    _need(plan['action'] == 'activate'
+                          and admission_binding['permit_id'] == permit.payload['permit_id'],
+                          'projection_admission_receipt_binding')
+                    tx.note('production_admission_evidence', admission_binding)
                 action = plan['action']
                 if action in {'activate', 'rollback'}:
                     if action == 'activate':

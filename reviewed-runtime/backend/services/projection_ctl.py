@@ -64,6 +64,9 @@ def main():
     recover=sub.add_parser('recover');recover.add_argument('txid')
     args=parser.parse_args()
     _need(os.geteuid()==0,'root_operator_required')
+    if args.command=='apply':
+        submitted = protected_json(args.permit)
+        _need(submitted['payload']['action'] != 'activate', 'activation_requires_integrated_admission')
     if args.command=='stage':
         result=stage_manifest(protected_json(args.manifest),args.scope_path)
     elif args.command=='provision-journal':
@@ -81,7 +84,7 @@ def main():
                 elif args.command=='recover':result=ProjectionCoordinator(journal,adapter).recover(args.txid)
                 else:
                     _,_,key=load_profile(args.config,now=int(time.time()))
-                    envelope=protected_json(args.permit)
+                    envelope=submitted
                     from .projection_journal import PLAN_FIELDS
                     plan={k:envelope['payload'][k] for k in PLAN_FIELDS}
                     permit=verify_permit(envelope,key,plan,journal.boot_id(),int(time.time()))

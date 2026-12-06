@@ -26,6 +26,18 @@ TEST_FIXTURES = (
 TOOLS = ("run_guest_kernel_admission.py", "guest_admission.py", "verify_rekor_commitment.py")
 EXPECTED = ("GATE_3_KERNEL_ADAPTER=PASS tests=15", "PRODUCTION_AUTHORIZED=FALSE",
             "INTERLOCK=KEEP_CLOSED", "GATE_3_VM_INIT=PASS", "GATE_3_VM_ENTROPY=READY")
+AUTHORITY_MARKER = "GATE_3_VM_AUTHORITY_LINK=PASS"
+GEN14_MARKERS = ("GEN14_VM_ADMISSION_KERNEL=PASS", "GEN14_VM_REKOR_BOUNDARY=STUBBED")
+GEN14_REAL_MARKERS = ("GEN14_VM_ADMISSION_KERNEL=PASS", "GEN14_VM_REKOR_BOUNDARY=REAL_OFFLINE_SIGSTORE",
+                      "GEN14_VM_REAL_SIGSTORE_TAMPER=REFUSED")
+AUTHORITY_FIXTURE = (
+    ("arda_lsm_loader", Path("/usr/lib/arda/src/arda_os/backend/services/bpf/arda_lsm_loader"),
+     "85d58a748bd6642735ecc4dab81e8c7b434a71800894981ed563283b3cb37d6a"),
+    ("arda_physical_lsm.o", Path("/usr/lib/arda/releases/campaign-d-6e3159ece165402e/"
+                                 "arda_os/backend/services/bpf/arda_physical_lsm.o"),
+     "d8026b59a81e8cd5b0db9e9af41c4b304ddca05453cdf4efac69ed784515a874"),
+)
+
 DISK_DRIVERS = {
     "virtio": (("virtio_pci", "VIRTIO_PCI"), ("virtio_blk", "VIRTIO_BLK")),
     "nvme": (("nvme", "BLK_DEV_NVME"),),
@@ -33,7 +45,7 @@ DISK_DRIVERS = {
 }
 
 
-def qemu_command(qemu, kernel, archive, disk, accel, storage="virtio"):
+def qemu_command(qemu, kernel, archive, disk, accel, storage="virtio", *, rekor_socket=None):
     if accel not in {"kvm", "tcg"} or storage not in DISK_DRIVERS or "," in str(disk):
         raise ValueError("invalid QEMU scratch path, acceleration mode or storage frontend")
     cmd = [str(qemu), "-accel", accel, "-machine", "q35" if storage == "nvme" else "pc",
@@ -41,15 +53,25 @@ def qemu_command(qemu, kernel, archive, disk, accel, storage="virtio"):
             "-display", "none", "-serial", "stdio", "-monitor", "none", "-nic", "none",
             "-no-reboot", "-kernel", str(kernel), "-initrd", str(archive),
             "-append", f"console=ttyS0 rdinit=/init panic=1 arda_gate3_vm=1 arda_gate3_disk={storage}"]
+    if rekor_socket is not None:
+        socket_path = str(rekor_socket)
+        if not Path(socket_path).is_absolute() or "," in socket_path or len(os.fsencode(socket_path)) >= 108:
+            raise ValueError("invalid serial socket path")
+        cmd += ["-chardev", f"socket,id=gen14rekor,path={socket_path},server=on,wait=off",
+                "-serial", "chardev:gen14rekor"]
     if storage == "nvme":
         return cmd + ["-drive", f"file={disk},format=raw,if=none,id=gate3_fixture",
                       "-device", "nvme,drive=gate3_fixture,serial=ARDA_GATE3_FIXTURE"]
     return cmd + ["-drive", f"file={disk},format=raw,if={storage}"]
 
 
-def serial_passed(returncode, serial):
+def serial_passed(returncode, serial, *, authority_link=False, gen14=False, same_cert=False):
     lines = [s.strip() for s in serial.splitlines()]
-    return (returncode == 0 and all(lines.count(marker) == 1 for marker in EXPECTED)
+    if same_cert and (not gen14 or "GEN14_VM_REKOR_BOUNDARY=STUBBED" in lines):
+        return False
+    gen14_markers = GEN14_REAL_MARKERS if same_cert else GEN14_MARKERS
+    markers = EXPECTED + ((AUTHORITY_MARKER,) if authority_link else ()) + (gen14_markers if gen14 else ())
+    return (returncode == 0 and all(lines.count(marker) == 1 for marker in markers)
             and not any(s.startswith("GATE_3_VM_INIT=FAIL") or "Kernel panic" in s for s in lines))
 
 
@@ -172,7 +194,60 @@ def copy_python_dependencies(add):
             add(f"/gate3/pydeps/{source.name}", source)
 
 
-def build_initramfs(pack, stage, bpftool, measurement, modules=()):
+def add_authority_fixture(stage, add):
+    for name, source, digest in AUTHORITY_FIXTURE:
+        with source.open("rb") as stream:
+            raw = stream.read(16 * 1024 * 1024 + 1)
+        if len(raw) > 16 * 1024 * 1024 or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(f"authority rehearsal artifact does not match the reviewed hash: {source}")
+        staged = stage / name
+        staged.write_bytes(raw)
+        # The ELF dependency scanner needs an executable file on the host.
+        native_loader = name == "arda_lsm_loader"
+        if native_loader:
+            staged.chmod(0o500)
+        add(f"/gate3/authority-fixture/{name}", staged, native_loader)
+    add("/gate3/tools/gate3_authority_link_probe.py", ROOT / "tools/gate3_authority_link_probe.py")
+
+
+def add_same_certificate_inputs(venv_python, builder, add):
+    # Match the ABI of the Debian interpreter already packed by the builder.
+    # Install nothing. Only copy an ordinary user's existing isolated venv.
+    interpreter = Path(venv_python).absolute()
+    code = ("import sys,sysconfig,json;from importlib.metadata import version;"
+            "print(json.dumps([list(sys.version_info[:2]),sys.prefix,sys.base_prefix,"
+            "sysconfig.get_path('purelib'),sysconfig.get_path('platlib'),version('sigstore')]))")
+    abi, prefix, base, pure, plat, version = json.loads(subprocess.check_output(
+        [str(interpreter), "-I", "-B", "-c", code], text=True, timeout=20))
+    if (abi != list(sys.version_info[:2]) or version != "4.5.0" or prefix == base
+            or Path(pure).resolve() != Path(plat).resolve()):
+        raise ValueError("need a Sigstore 4.5.0 venv matching Debian Python")
+    packages = Path(pure).resolve(strict=True)
+    if not packages.is_relative_to(Path(prefix).resolve(strict=True)):
+        raise ValueError("venv package directory is outside its prefix")
+    count = total = 0
+    for path in sorted(packages.rglob("*")):
+        rel = path.relative_to(packages)
+        if path.is_symlink():
+            raise ValueError("unexpected symlink in Sigstore venv: " + str(rel))
+        if not path.is_file() or path.suffix in {".pth", ".pyc"} or "__pycache__" in rel.parts:
+            continue
+        count += 1
+        total += path.stat().st_size
+        if count > 16000 or total > 200 * 1024 * 1024:
+            raise ValueError("Sigstore venv exceeds guest package budget")
+        add("/usr/lib/python3/dist-packages/" + rel.as_posix(), path)
+    builder.data("/gate3/gen14-real-sigstore", b"same disposable certificate\n")
+    for name in ("gen14_vm_sigstore_handoff.py", "rehearse_gen14_sigstore.py"):
+        add("/gate3/tools/" + name, ROOT / "tools" / name)
+    fixture = "tests/fixtures/rekor-run-44054255441"
+    for name in ("synthetic-certificate.json", "published-trusted-root.json", "public-commitment.json.sigstore.json"):
+        path = fixture + "/" + name
+        add("/gate3/" + path, ROOT / path)
+
+
+def build_initramfs(pack, stage, bpftool, measurement, modules=(), *, authority_link=False,
+                    gen14=False, sigstore_python=None):
     builder = pack.Image()
     for name in ("/dev", "/proc", "/sys", "/run", "/tmp", "/etc", "/root", "/work"):
         builder.add(name, stat.S_IFDIR | (0o1777 if name == "/tmp" else 0o755))
@@ -201,6 +276,13 @@ def build_initramfs(pack, stage, bpftool, measurement, modules=()):
         path = Path("/usr/bin/python3") if name == "python3" else executable(
             name, bpftool if name == "bpftool" else None)
         add(f"/usr/bin/{name}", path, True)
+    if authority_link:
+        add_authority_fixture(stage, add)
+    if gen14:
+        builder.data("/gate3/gen14-admission-rehearsal", b"disposable fixture\n")
+        for name in ("gate3_gen14_admission_probe.py", "production_admission.py"):
+            add("/gate3/tools/" + name, ROOT / "tools" / name)
+
     if modules:
         # kmod dispatches by argv[0], including when copied as insmod.
         add("/usr/bin/insmod", executable("insmod"), True)
@@ -217,6 +299,10 @@ def build_initramfs(pack, stage, bpftool, measurement, modules=()):
         if path.is_file() and not (set(path.relative_to(stdlib).parts) & excluded):
             add(str(path), path)
     copy_python_dependencies(add)
+    if sigstore_python is not None:
+        if not gen14:
+            raise ValueError("Sigstore packages require the Gen14 rehearsal")
+        add_same_certificate_inputs(sigstore_python, builder, add)
     runtime = json.loads((ROOT / "REVIEWED_SOURCE_FILES.json").read_bytes())["files"]
     for rel in ("REVIEWED_SOURCE_FILES.json", "build/BUILD.json",
                 *(p["path"] for p in runtime), *(f"tests/{name}" for name in TEST_FIXTURES),
@@ -258,9 +344,18 @@ def main():
     parser.add_argument("--d3282", type=Path, required=True)
     parser.add_argument("--measurement-source", type=Path, default=MEASUREMENT_SOURCE)
     parser.add_argument("--bpftool", type=Path)
+    parser.add_argument("--authority-link-rehearsal", action="store_true",
+                        help="briefly attach the pinned native ARDA object inside this disposable VM")
+    parser.add_argument("--gen14-admission-rehearsal", action="store_true",
+                        help="exercise the Gen14 admission candidate with guest-local fixture keys")
+    parser.add_argument("--same-cert-sigstore-python", type=Path,
+                        help="Sigstore 4.5.0 venv interpreter for the same-certificate lane")
     parser.add_argument("--tcg", action="store_true")
     parser.add_argument("--storage", choices=("auto", *DISK_DRIVERS), default="auto")
     args = parser.parse_args()
+    same_cert = args.same_cert_sigstore_python is not None
+    if same_cert and not args.gen14_admission_rehearsal:
+        raise ValueError("same-certificate mode requires --gen14-admission-rehearsal")
     if os.geteuid() == 0 or platform.machine() != "x86_64":
         raise ValueError("run as the ordinary x86-64 Debian user, without sudo")
     if Path(sysconfig.get_path("stdlib")).parent != Path("/usr/lib"):
@@ -282,24 +377,41 @@ def main():
         kernel = stage / "kernel"
         kernel.write_bytes(pack.checked(Path("/boot") / f"vmlinuz-{pack.RELEASE_NAME}",
                                         pack.KERNEL_SHA, "KERNEL"))
-        archive = build_initramfs(pack, stage, args.bpftool, measurement, modules)
+        archive = build_initramfs(pack, stage, args.bpftool, measurement, modules,
+                                  authority_link=args.authority_link_rehearsal,
+                                  gen14=args.gen14_admission_rehearsal,
+                                  sigstore_python=args.same_cert_sigstore_python)
         disk = stage / "fixture.ext4"
         format_fixture_disk(mkfs, disk)
+        socket_path = (stage / "rekor.sock") if same_cert else None
+        if same_cert:
+            print(f"GEN14_SAME_CERT_SERIAL_SOCKET={socket_path}", flush=True)
+            print(f"GEN14_SAME_CERT_SERIAL_LOG={serial}", flush=True)
         with serial.open("xb") as log:
             try:
-                rc = subprocess.run(qemu_command(qemu, kernel, archive, disk, accel, storage),
+                rc = subprocess.run(qemu_command(qemu, kernel, archive, disk, accel, storage,
+                                                           rekor_socket=socket_path),
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                    timeout=480 if args.tcg else 180).returncode
+                                    timeout=1200 if same_cert else 480 if args.tcg else 180).returncode
             except subprocess.TimeoutExpired:
                 rc = 124
         raw = serial.read_bytes()
         decoded = raw.decode(errors="replace")
-        passed = serial_passed(rc, decoded)
+        passed = serial_passed(rc, decoded, authority_link=args.authority_link_rehearsal,
+                               gen14=args.gen14_admission_rehearsal, same_cert=same_cert)
         receipt = dict(passed=passed, qemu_exit=rc, accel=accel, storage=storage, serial_sha256=hashlib.sha256(raw).hexdigest(),
+                       authority_link_rehearsal=args.authority_link_rehearsal,
+                       gen14_admission_rehearsal=args.gen14_admission_rehearsal, same_certificate_sigstore=same_cert,
                        kernel_sha256=pack.KERNEL_SHA, initramfs_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                        production_authorized=False, interlock="KEEP_CLOSED")
     (evidence / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("\n".join(decoded.splitlines()[-45:]))
+    if args.authority_link_rehearsal:
+        print("GATE_3_VM_AUTHORITY_LINK_HOST=" + ("PASS" if passed else "FAIL"))
+    if args.gen14_admission_rehearsal:
+        print("GEN14_VM_ADMISSION_HOST=" + ("PASS" if passed else "FAIL"))
+    if same_cert:
+        print("GEN14_SAME_CERT_HOST=" + ("PASS" if passed else "FAIL"))
     print("GATE_3_VM_HOST_RECEIPT=" + ("PASS" if passed else "FAIL"))
     return 0 if passed else 1
 

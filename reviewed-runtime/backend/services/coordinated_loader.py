@@ -19,7 +19,8 @@ from .arda_bpf_authority import verify_attachment, BPFTOOL
 from .deployment_profile import load_profile
 from .measured_identity import MeasuredProjectionGenerationStore
 from .production_files import publish_json
-from .projection_bpf import PIN_ROOT, PinnedMap, CONTRACTS, cgroup_kernel_id
+from .projection_bpf import (PIN_ROOT, PinnedMap, CONTRACTS, cgroup_kernel_id,
+                             verify_pinned_lsm_link)
 from .projection_journal import Journal, _need
 
 
@@ -125,8 +126,8 @@ def supervise(config_path='/etc/arda/production-profile.json',ready_file=Path('/
             pin_tx.note('authority_link_pin_before',{'link_id':evidence['link_id'],'path':str(link_path)})
             subprocess.run([BPFTOOL,'link','pin','id',str(evidence['link_id']),str(link_path)],
                 stdin=subprocess.DEVNULL,capture_output=True,check=True,timeout=10)
-            pinned=json.loads(subprocess.check_output([BPFTOOL,'-j','link','show','pinned',str(link_path)],timeout=10))
-            _need(pinned['id']==evidence['link_id'] and pinned['prog_id']==evidence['program_id'],'authority_pin_readback')
+            verify_pinned_lsm_link(link_path, expected_link_id=evidence['link_id'],
+                                   expected_program_id=evidence['program_id'])
             pin_tx.prepared({'authority_link_id':evidence['link_id']});pin_tx.publish_intent();pin_tx.published();pin_tx.commit()
         publish_json(Path(str(ready_file)+'.authority.json'),dict(evidence,boot_id=journal.boot_id(),transaction_id=pin_tx.txid))
         while process.poll() is None and not stopped[0]:

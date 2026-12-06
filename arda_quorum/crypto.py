@@ -27,11 +27,13 @@ def validate_key(algorithm,key):
 
 
 class Backends:
-    def __init__(self,root=None):
+    def __init__(self,root=None,*,openssl_path=None,expected_openssl_pin=None):
         self.root=Path(root) if root else Path(__file__).resolve().parents[1]
-        self.openssl=Path(shutil.which('openssl') or '/missing-openssl').resolve()
+        self.openssl=Path(openssl_path or shutil.which('openssl') or '/missing-openssl').resolve()
         self.hss=self.root/'build/hss-verify'
         self.openssl_pin=self._sha(self.openssl)
+        if expected_openssl_pin is not None and self.openssl_pin!=expected_openssl_pin:
+            raise ValueError('openssl_backend_pin')
         manifest=json.loads((self.root/'build/BUILD.json').read_text())
         self.hss_pin=manifest['binary_sha256']['hss-verify']
         if self._sha(self.hss)!=self.hss_pin:raise ValueError('hss_backend_pin')

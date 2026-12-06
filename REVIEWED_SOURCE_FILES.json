@@ -4,7 +4,7 @@
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/coordinated_loader.py",
       "path": "reviewed-runtime/backend/services/coordinated_loader.py",
-      "sha256": "2df8d663cf283ecd305fd7057ff0bd0fe7a517fefb5e6ae1724dbc453e94aa19"
+      "sha256": "bd78a765680c080fb24c161f221d4617708213222498fdfa12a403bd864c2052"
     },
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/deployment_profile.py",
@@ -49,17 +49,17 @@
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/projection_bpf.py",
       "path": "reviewed-runtime/backend/services/projection_bpf.py",
-      "sha256": "a28dd8744db3a75c9691dbc61abb9e87d9563b98967eb8219656ce6bf94c78ad"
+      "sha256": "1a49382e9a5be570388f79617dd6df4f1bd39f1d64c65a7329c7db56c81a2698"
     },
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/projection_coordinator.py",
       "path": "reviewed-runtime/backend/services/projection_coordinator.py",
-      "sha256": "e8c26fb6f3cbaf2ddefb119330daf2dc8d89dc5f4818752b5241909549d13b21"
+      "sha256": "39187162997d8a3cbdfc56a4e2ddce9103ba566c326f0c072b979c785a6c6b67"
     },
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/projection_ctl.py",
       "path": "reviewed-runtime/backend/services/projection_ctl.py",
-      "sha256": "68d0dd2daedc0f982be11c79dbf6bbc8c475e166b903e38f866024bc34aa91ee"
+      "sha256": "60fe254bca876d650de700f8d15d3f7ce2580b988c2c3e1a0c34a7425aeab7d4"
     },
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/projection_journal.py",
@@ -89,7 +89,7 @@
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/r13_observer.py",
       "path": "reviewed-runtime/backend/services/r13_observer.py",
-      "sha256": "1b2b525bacbe097826314b5b5c63b1c06784677ae31838d83e5d0b044fdff282"
+      "sha256": "7792fcbfd487dc5add15abea71edcf5e99f645f097ebde9c37caaeafe8d8a4ca"
     },
     {
       "artifact_path": "/usr/lib/arda/releases/campaign-d-6e3159ece165402e/arda_os/backend/services/software_binding.py",

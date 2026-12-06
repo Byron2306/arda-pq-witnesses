@@ -264,6 +264,12 @@ def main():
         pins.mkdir(mode=0o700)
         command("mount", "-t", "bpf", "-o", "nosuid,nodev,noexec", "bpf", str(pins))
         try:
+            if (ROOT / "authority-fixture").is_dir():
+                from tools.gate3_authority_link_probe import probe
+                probe(ROOT / "authority-fixture", work, pins)
+            if (ROOT / "gen14-admission-rehearsal").is_file():
+                from tools.gate3_gen14_admission_probe import probe as gen14_probe
+                gen14_probe(work, pins, BOOT.read_text().strip(), measurement)
             result = kernel_tests(work, pins, measurement, BOOT.read_text().strip())
         finally:
             command("umount", str(pins))

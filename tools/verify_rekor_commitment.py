@@ -79,7 +79,7 @@ def check_bundle(bundle, expected_log_id):
          "rekor_checkpoint_tree_size_mismatch")
 
 
-def verify(certificate_path, bundle_path, trust_path, policy_path, expected_policy_sha256):
+def verify(certificate_path, bundle_path, trust_path, policy_path, expected_policy_sha256, *, installed_site=None):
     """The approved policy digest must come from the verifier's trusted caller."""
     policy = load_policy(policy_path, expected_policy_sha256)
     trust_raw, trust = read_json(trust_path)
@@ -113,15 +113,26 @@ def verify(certificate_path, bundle_path, trust_path, policy_path, expected_poli
         for path, raw in ((artifact, commitment_raw), (bundle_file, bundle_raw),
                           (trust_file, trust_raw)):
             path.write_bytes(raw)
-        command = [
-            sys.executable, "-I", "-m", "sigstore", "--trust-config", str(trust_file),
+        if installed_site is None:
+            command = [sys.executable, "-I", "-m", "sigstore"]
+        else:
+            # Only the root-protected runtime caller supplies this path.
+            command = [sys.executable, "-I", "-S", "-B", "-c",
+                       "import runpy,sys; site=sys.argv.pop(1); sys.path.append(site); "
+                       "runpy.run_module('sigstore',run_name='__main__',alter_sys=True)",
+                       str(installed_site)]
+        command += [
+            "--trust-config", str(trust_file),
             "verify", "identity", "--offline", "--bundle", str(bundle_file),
             "--cert-identity", policy["certificate_identity"],
             "--cert-oidc-issuer", policy["oidc_issuer"], str(artifact),
         ]
+        options = {} if installed_site is None else {
+            "env": {"PATH": "/usr/bin:/bin", "HOME": str(work), "OPENSSL_CONF": "/dev/null"}
+        }
         result = subprocess.run(command, cwd=work, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                timeout=45, check=False)
+                                timeout=45, check=False, **options)
         need(result.returncode == 0, "sigstore_verification_refused")
 
     return {

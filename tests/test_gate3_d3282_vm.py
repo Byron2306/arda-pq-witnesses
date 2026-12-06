@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
@@ -121,6 +122,44 @@ class Gate3VmLaunchTests(unittest.TestCase):
         self.assertFalse(vm.serial_passed(0, passed + "[   27.03] Kernel panic - not syncing\n"))
         self.assertFalse(vm.serial_passed(0, passed.replace("GATE_3_VM_INIT=PASS\n", "")))
         self.assertFalse(vm.serial_passed(0, passed.replace("GATE_3_VM_ENTROPY=READY\n", "")))
+
+    def test_opt_in_authority_rehearsal_requires_exactly_one_positive_marker(self):
+        normal = "\n".join(vm.EXPECTED) + "\n"
+        marker = vm.AUTHORITY_MARKER + "\n"
+        self.assertFalse(vm.serial_passed(0, normal, authority_link=True))
+        self.assertTrue(vm.serial_passed(0, normal + marker, authority_link=True))
+        self.assertFalse(vm.serial_passed(0, normal + marker * 2, authority_link=True))
+        self.assertFalse(vm.serial_passed(1, normal + marker, authority_link=True))
+
+    def test_opt_in_gen14_requires_kernel_and_explicit_stub_markers(self):
+        normal = "\n".join(vm.EXPECTED) + "\n"
+        kernel, sigstore = [marker + "\n" for marker in vm.GEN14_MARKERS]
+        self.assertFalse(vm.serial_passed(0, normal, gen14=True))
+        self.assertFalse(vm.serial_passed(0, normal + kernel, gen14=True))
+        self.assertFalse(vm.serial_passed(0, normal + sigstore, gen14=True))
+        self.assertFalse(vm.serial_passed(0, normal + sigstore + kernel * 2, gen14=True))
+        self.assertFalse(vm.serial_passed(1, normal + sigstore + kernel, gen14=True))
+        self.assertTrue(vm.serial_passed(0, normal + sigstore + kernel, gen14=True))
+
+    def test_opt_in_fixture_checks_exact_binary_bytes_before_packing(self):
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / "reviewed.bin"
+            source.write_bytes(b"reviewed")
+            stage = root / "stage"
+            stage.mkdir()
+            digest = hashlib.sha256(b"reviewed").hexdigest()
+            fixture = (("arda_lsm_loader", source, digest),)
+            with patch.object(vm, "AUTHORITY_FIXTURE", fixture):
+                entries = []
+                vm.add_authority_fixture(stage, lambda *args: entries.append(args))
+                guest, staged, executable = entries[0]
+                self.assertEqual(guest, "/gate3/authority-fixture/arda_lsm_loader")
+                self.assertEqual(staged.read_bytes(), b"reviewed")
+                self.assertTrue(executable)
+                source.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "does not match the reviewed hash"):
+                    vm.add_authority_fixture(stage, lambda *args: self.fail("unexpected pack"))
 
     def test_modprobe_output_never_executes_install_rules(self):
         self.assertEqual(vm.module_paths("builtin virtio\ninsmod /lib/modules/a.ko\n"),

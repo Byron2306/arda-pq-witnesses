@@ -74,7 +74,8 @@ def supervise():
             subprocess.run(
                 ["/usr/bin/unshare", "--mount", "--propagation", "private", "--",
                  "/usr/bin/python3", "-I", "-B", "/gate3/init.py", "run"],
-                timeout=360, check=True, env=GUEST_ENV, cwd=GUEST_ROOT,
+                timeout=1140 if (GUEST_ROOT / "gen14-real-sigstore").is_file() else 360,
+                check=True, env=GUEST_ENV, cwd=GUEST_ROOT,
             )
         finally:
             command("/usr/bin/umount", "/work")
