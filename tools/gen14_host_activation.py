@@ -8,6 +8,7 @@ import sys
 from arda_quorum.crypto import Backends
 from arda_quorum.journal import ReviewJournal
 from arda_quorum.quorum import canonical, hex64, need, strict_load
+from backend.services import canary_admission
 from backend.services.measured_identity import MeasuredProjectionGenerationStore
 from backend.services.projection_bpf import BpfProjectionAdapter
 from backend.services.projection_coordinator import ProjectionCoordinator
@@ -49,10 +50,15 @@ def database_path(path):
 
 
 class ProtectedWriter:
-    """Open write handles only after the verified admission callback runs."""
+    """Open write handles only after the verified admission callback runs.
 
-    def __init__(self, journal, adapter):
-        self.journal, self.adapter = journal, adapter
+    The pre-commit canary gate (canary_admission.CanaryGate) re-checks every
+    staged row against host reality before the coordinator may write the
+    selector. Anything but ADMIT refuses, and no gate refuses.
+    """
+
+    def __init__(self, journal, adapter, canary_gate=None):
+        self.journal, self.adapter, self.canary_gate = journal, adapter, canary_gate
 
     def apply(self, plan, permit, *, admission_binding):
         self.journal.check_lock()
@@ -68,8 +74,12 @@ class ProtectedWriter:
             close.callback(adapter.close)
             need({k: m.info["id"] for k, m in adapter.maps.items()} ==
                  {k: m.info["id"] for k, m in self.adapter.maps.items()}, "activation_map_set_changed")
+            need(self.canary_gate is not None, "canary_admission_gate_required")
+            verdict = canary_admission.require_admit(self.canary_gate(plan, adapter))
+            # Recorded in the projection journal with the admission evidence.
+            binding = dict(admission_binding, canary_admission=canary_admission.summary(verdict))
             return ProjectionCoordinator(Journal(), adapter).apply(
-                plan, permit, admission_binding=admission_binding)
+                plan, permit, admission_binding=binding)
 
 
 class ProtectedReview:
@@ -113,7 +123,12 @@ def run_activation(runtime):
     for path in (PROJECTION_DB, REVIEW_DB, DEFAULT_ROOT / "journal.sqlite3"):
         database_path(path)
     journal = Journal(read_only=True)
-    target_manifest = canonical(strict_load(request)["manifest"])
+    staged = strict_load(request)
+    target_manifest = canonical(staged["manifest"])
+    gate = canary_admission.CanaryGate(staged["manifest"], canary_admission.CanaryAdmission(
+        explainers=[canary_admission.DpkgExplainer()],
+        minimum_free_rows=staged["deployment"]["minimum_free_rows"],
+        minimum_capacity=staged["deployment"]["minimum_map_capacity"]))
     with ExitStack() as close:
         store = MeasuredProjectionGenerationStore(str(PROJECTION_DB), read_only=True)
         close.callback(store.close)
@@ -124,10 +139,13 @@ def run_activation(runtime):
             snapshot = read_only_host_checkpoint(request)
             adapter.validate_scope(plan)
             need(canonical(adapter._manifest(plan)) == target_manifest, "activation_staged_manifest_mismatch")
+            # Canary admission runs here too, i.e. before the review is
+            # consumed: a drifted host must not burn a witness review.
+            canary_admission.require_admit(gate(plan, adapter))
             return snapshot
 
         return admission.activate(
             context_raw=context, context_sha256=pin, request_raw=request, **inputs,
             bundle_path=bundle, trust_path=trust, rekor_policy_path=policy,
-            review_journal=ProtectedReview(backends), coordinator=ProtectedWriter(journal, adapter),
+            review_journal=ProtectedReview(backends), coordinator=ProtectedWriter(journal, adapter, gate),
             live_snapshot=live_snapshot, rekor_site=runtime / "site")

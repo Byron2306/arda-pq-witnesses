@@ -21,7 +21,7 @@ APP = (
     "build/BUILD.json", "build/hss-verify",
 )
 RUNTIME = (
-    "deployment_profile.py", "measured_identity.py", "production_files.py",
+    "canary_admission.py", "deployment_profile.py", "measured_identity.py", "production_files.py",
     "projection_bpf.py", "projection_coordinator.py", "projection_journal.py",
     "proof_file_measurement.py",
 )
