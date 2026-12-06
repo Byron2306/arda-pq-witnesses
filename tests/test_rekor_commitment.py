@@ -169,14 +169,23 @@ class WorkflowTests(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / ".github/workflows/arda-rekor-commitment.yml"
         cls.workflow = yaml.safe_load(path.read_text())
         cls.job = cls.workflow["jobs"]["sign-commitment"]
-        cls.materialize, cls.sign, cls.upload = cls.job["steps"]
+        steps = {step.get("name"): step for step in cls.job["steps"]}
+        cls.prepare = steps["Prepare the pinned Sigstore client and trust root"]
+        cls.ready = steps["Announce readiness (ready-first only)"]
+        cls.ready_upload = steps["Retain the readiness marker"]
+        cls.wait = steps["Wait for the certificate digest (ready-first only)"]
+        cls.materialize = steps["Materialize only the public commitment"]
+        cls.sign = steps["Sign and submit the public commitment to Rekor v2"]
+        cls.upload = steps["Retain the commitment and Sigstore bundle"]
+        cls.order = [step.get("name") for step in cls.job["steps"]]
 
     def test_workflow_has_only_manual_digest_input_and_no_checkout(self):
         self.assertEqual(list(self.workflow["on"]), ["workflow_dispatch"])
         inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
-        self.assertEqual(list(inputs), ["certificate_sha256"])
+        self.assertEqual(list(inputs), ["certificate_sha256", "session"])
+        self.assertFalse(inputs["certificate_sha256"]["required"] or inputs["session"]["required"])
         self.assertEqual(self.workflow["permissions"], {})
-        self.assertEqual(self.job["permissions"], {"id-token": "write"})
+        self.assertEqual(self.job["permissions"], {"id-token": "write", "contents": "read"})
         self.assertEqual(" ".join(self.job["if"].split()),
                          "github.event_name == 'workflow_dispatch' && "
                          "github.repository_id == '1458361210' && "
@@ -190,11 +199,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--rekor-version 2", self.sign["run"])
         self.assertIn("--offline", self.sign["run"])
         self.assertEqual(self.sign["run"].count('--trust-config "$work/client-trust.json"'), 2)
-        self.assertIn("--require-hashes", self.sign["run"])
+        self.assertIn("--require-hashes", self.prepare["run"])
+        # Sigstore is prepared before waiting; the digest is materialized only after the wait.
+        self.assertLess(self.order.index(self.prepare["name"]), self.order.index(self.wait["name"]))
+        self.assertLess(self.order.index(self.wait["name"]), self.order.index(self.materialize["name"]))
+        for step in (self.ready, self.ready_upload, self.wait):
+            self.assertEqual(step["if"], "inputs.session != ''")
+        self.assertNotIn("${{", self.wait["run"])
+        self.assertNotIn("${{", self.ready["run"])
         self.assertEqual(self.upload["with"]["path"].splitlines(),
                          ["public-commitment.json", "public-commitment.json.sigstore.json"])
         self.assertEqual([step["uses"] for step in self.job["steps"] if "uses" in step],
-                         [self.upload["uses"]])
+                         [self.ready_upload["uses"], self.upload["uses"]])
         self.assertRegex(self.upload["uses"], r"^actions/upload-artifact@[0-9a-f]{40}$")
         self.assertNotIn("${{", self.materialize["run"])
 
@@ -235,7 +251,7 @@ class WorkflowTests(unittest.TestCase):
 
     def build_signing_trust(self, work, targets):
         # Run the actual inline builder. Replace the remote TUF boundary only.
-        script = self.sign.get("run", "")
+        script = self.prepare.get("run", "")
         marker = "<<'PY'\n"
         self.assertIn(marker, script, "Signing must build trust from the explicit v2 TUF target")
         builder = script.split(marker, 1)[1].split("\nPY\n", 1)[0]
@@ -279,10 +295,40 @@ class WorkflowTests(unittest.TestCase):
                 self.assertNotEqual(self.render(work, digest).returncode, 0)
                 self.assertFalse((Path(work) / "public-commitment.json").exists())
 
-    def render(self, work, digest):
+    def test_ready_first_materializes_the_inbox_digest_only(self):
+        digest = "ab" * 32
+        with tempfile.TemporaryDirectory() as work:
+            (Path(work) / "arda-rekor-inbox-digest").write_text(digest)
+            result = self.render(work, "", session="c" * 64)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            raw = (Path(work) / "public-commitment.json").read_bytes()
+            self.assertEqual(sha(raw), "f2e5713d66042c24b2273eb5ed0f2d6a5625daf492cb34f1041dd960175d3cb7")
+        with tempfile.TemporaryDirectory() as work:
+            (Path(work) / "arda-rekor-inbox-digest").write_text(digest)
+            self.assertNotEqual(self.render(work, digest, session="c" * 64).returncode, 0)
+            self.assertFalse((Path(work) / "public-commitment.json").exists())
+        with tempfile.TemporaryDirectory() as work:
+            (Path(work) / "arda-rekor-inbox-digest").write_text("A" * 64)
+            self.assertNotEqual(self.render(work, "", session="c" * 64).returncode, 0)
+
+    def test_ready_marker_requires_hex_session(self):
+        with tempfile.TemporaryDirectory() as work:
+            env = {**os.environ, "RUNNER_TEMP": work, "GITHUB_RUN_ID": "5", "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_SHA": "1" * 40}
+            bad = subprocess.run(["bash", "-e", "-c", self.ready["run"]], cwd=work, capture_output=True,
+                                 env={**env, "ARDA_SESSION": "Z" * 64}, timeout=10)
+            self.assertNotEqual(bad.returncode, 0)
+            good = subprocess.run(["bash", "-e", "-c", self.ready["run"]], cwd=work, capture_output=True,
+                                  env={**env, "ARDA_SESSION": "c" * 64}, timeout=10)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            ready = json.loads((Path(work) / "arda-rekor-ready.json").read_text())
+            self.assertEqual((ready["schema"], ready["run_id"]), ("arda.rekor.commitment_ready.v1", "5"))
+
+    def render(self, work, digest, session=""):
         return subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", self.materialize["run"]],
-            cwd=work, env={**os.environ, "ARDA_CERTIFICATE_SHA256": digest},
+            cwd=work, env={**os.environ, "ARDA_CERTIFICATE_SHA256": digest, "ARDA_SESSION": session,
+                           "RUNNER_TEMP": work},
             capture_output=True, timeout=10, check=False,
         )
 

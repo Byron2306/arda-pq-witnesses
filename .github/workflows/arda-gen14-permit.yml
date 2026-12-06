@@ -1,5 +1,5 @@
 name: ARDA Gen14 admission permit
-run-name: ARDA Gen14 permit ${{ inputs.permit_id }}
+run-name: ARDA Gen14 permit ${{ inputs.permit_id || format('session {0}', inputs.session) }}
 on:
   workflow_dispatch:
     inputs:
@@ -15,23 +15,36 @@ on:
         description: approved-context.json SHA-256 (must equal ARDA_GEN14_PERMIT_CONTEXT_SHA256)
         required: true
         type: string
-      certificate_sha256:
-        description: SHA-256 of the canonical three-witness certificate
-        required: true
-        type: string
-      rekor_bundle_sha256:
-        description: SHA-256 of the Rekor bundle for that certificate
-        required: true
-        type: string
-      permit_id:
-        description: Expected permit_id (recomputed and compared)
-        required: true
-        type: string
       ttl_seconds:
-        description: Permit lifetime, 30-300 seconds
+        description: Permit lifetime, 30-300 seconds (clipped to not_after)
         required: true
         type: string
         default: "300"
+      session:
+        description: Ready-first inbox session (64 lowercase hex). Leave empty for direct mode.
+        required: false
+        type: string
+        default: ""
+      certificate_sha256:
+        description: Direct mode only. SHA-256 of the canonical three-witness certificate
+        required: false
+        type: string
+        default: ""
+      rekor_bundle_sha256:
+        description: Direct mode only. SHA-256 of the Rekor bundle for that certificate
+        required: false
+        type: string
+        default: ""
+      permit_id:
+        description: Direct mode only. Expected permit_id (recomputed and compared)
+        required: false
+        type: string
+        default: ""
+      not_after:
+        description: Direct mode only, optional. Unix time the permit must not outlive (certificate/R13 expiry)
+        required: false
+        type: string
+        default: ""
 permissions:
   contents: read
   actions: read
@@ -42,35 +55,54 @@ jobs:
   sign:
     if: github.repository_id == '1458361210' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 12
     environment: arda-gen14-permit-authority
+    env:
+      ARDA_GEN14_PERMIT_ENABLED: ${{ vars.ARDA_GEN14_PERMIT_ENABLED }}
+      ARDA_GEN14_PERMIT_APPROVED_COMMIT: ${{ vars.ARDA_GEN14_PERMIT_APPROVED_COMMIT }}
+      ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256: ${{ vars.ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256 }}
+      ARDA_GEN14_PERMIT_PLAN_SHA256: ${{ vars.ARDA_GEN14_PERMIT_PLAN_SHA256 }}
+      ARDA_GEN14_PERMIT_CONTEXT_SHA256: ${{ vars.ARDA_GEN14_PERMIT_CONTEXT_SHA256 }}
+      ARDA_GEN14_PERMIT_BOOT_ID: ${{ vars.ARDA_GEN14_PERMIT_BOOT_ID }}
+      ARDA_IN_PLAN_B64: ${{ inputs.plan_b64 }}
+      ARDA_IN_BOOT_ID: ${{ inputs.boot_id }}
+      ARDA_IN_CONTEXT_SHA256: ${{ inputs.context_sha256 }}
+      ARDA_IN_TTL_SECONDS: ${{ inputs.ttl_seconds }}
+      ARDA_IN_SESSION: ${{ inputs.session }}
+      ARDA_IN_CERTIFICATE_SHA256: ${{ inputs.certificate_sha256 }}
+      ARDA_IN_REKOR_BUNDLE_SHA256: ${{ inputs.rekor_bundle_sha256 }}
+      ARDA_IN_PERMIT_ID: ${{ inputs.permit_id }}
+      ARDA_IN_NOT_AFTER: ${{ inputs.not_after }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Sign one Gen14 admission permit for the approved plan, boot and context
+      # Ready-first: validate the pinned plan/boot/context and announce readiness without the key.
+      - name: Announce readiness (ready-first only)
+        if: inputs.session != ''
         env:
-          ARDA_GEN14_PERMIT_ENABLED: ${{ vars.ARDA_GEN14_PERMIT_ENABLED }}
-          ARDA_GEN14_PERMIT_APPROVED_COMMIT: ${{ vars.ARDA_GEN14_PERMIT_APPROVED_COMMIT }}
-          ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256: ${{ vars.ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256 }}
-          ARDA_GEN14_PERMIT_PLAN_SHA256: ${{ vars.ARDA_GEN14_PERMIT_PLAN_SHA256 }}
-          ARDA_GEN14_PERMIT_CONTEXT_SHA256: ${{ vars.ARDA_GEN14_PERMIT_CONTEXT_SHA256 }}
-          ARDA_GEN14_PERMIT_BOOT_ID: ${{ vars.ARDA_GEN14_PERMIT_BOOT_ID }}
+          GITHUB_TOKEN_FOR_RUNS: ''
+        run: |
+          /usr/bin/python3 -I -B tools/gen14_permit_authority.py sign --ready-only \
+            --output "$RUNNER_TEMP/gen14-permit-ready.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.session != ''
+        with:
+          name: arda-gen14-permit-ready
+          path: ${{ runner.temp }}/gen14-permit-ready.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign one Gen14 admission permit for the approved plan, boot and context
+        id: sign
+        env:
           ARDA_GEN14_PERMIT_ED25519_PKCS8_B64: ${{ secrets.ARDA_GEN14_PERMIT_ED25519_PKCS8_B64 }}
           GITHUB_TOKEN_FOR_RUNS: ${{ github.token }}
-          ARDA_IN_PLAN_B64: ${{ inputs.plan_b64 }}
-          ARDA_IN_BOOT_ID: ${{ inputs.boot_id }}
-          ARDA_IN_CONTEXT_SHA256: ${{ inputs.context_sha256 }}
-          ARDA_IN_CERTIFICATE_SHA256: ${{ inputs.certificate_sha256 }}
-          ARDA_IN_REKOR_BUNDLE_SHA256: ${{ inputs.rekor_bundle_sha256 }}
-          ARDA_IN_PERMIT_ID: ${{ inputs.permit_id }}
-          ARDA_IN_TTL_SECONDS: ${{ inputs.ttl_seconds }}
         run: |
           /usr/bin/python3 -I -B tools/gen14_permit_authority.py sign \
             --output "$RUNNER_TEMP/gen14-permit.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: arda-gen14-admission-permit
+          name: arda-gen14-admission-permit-${{ steps.sign.outputs.permit_id }}
           path: ${{ runner.temp }}/gen14-permit.json
           if-no-files-found: error
           retention-days: 1
