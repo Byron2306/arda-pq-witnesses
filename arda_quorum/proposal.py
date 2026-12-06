@@ -2,7 +2,7 @@
 import secrets
 from .quorum import canonical,strict_load,sha,need,hex64,enrollment
 
-REVIEWED_REQUEST_SHA256='6d7311ebecd48b1496302f51e0226b61144de19088b8c23120999814c06ce46d'
+REVIEWED_REQUEST_SHA256='6d05c1682d753824d66f4307cb1a0c99efe0ecfeb5286c7c299fcbd1db90f012'
 MANIFEST_FIELDS=('schema_version','manifest_id','generation','node_id','policy_generation','audience',
     'attestation_result_id','attestation_evidence_digest','issued_at','expires_at','entries')
 
