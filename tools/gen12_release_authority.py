@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enroll a GitHub-held Ed25519 key and sign only the reviewed Gen12 boot profile."""
+"""Enroll a GitHub-held Ed25519 key and sign only the reviewed Gen12/Gen13 boot profiles."""
 import argparse
 import base64
 import hashlib
@@ -31,6 +31,24 @@ CAP = 128 * 1024
 MAX_LIFETIME = 30 * 86400
 OPENSSL = "/usr/bin/openssl"
 CHILD_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C"}
+# Gen13 re-measures the host after the trixie libc6 u5 / libzstd1 u1 security updates.
+# Both values stay empty (fail closed) until the staged Gen13 manifest exists and the
+# reviewed template is generated from it; fill them in a reviewed commit.
+GEN13_TEMPLATE_PIN = ""
+GEN13_MANIFEST_ID = ""
+GEN13_TEMPLATE_SECRET = "ARDA_GEN13_RELEASE_TEMPLATE_ZLIB_B64"
+GEN13_SCHEMA = "arda.gen13.detached-boot-signature.v1"
+GEN12_MANIFEST_ID = "measured-b28567e939474e3ea436872aadd9e1c3"
+
+
+def generation_profile(generation):
+    # Resolve at call time so a reviewed pin is the only source of truth.
+    require(type(generation) is int and generation in (12, 13), "unsupported_generation")
+    if generation == 12:
+        return {"pin": TEMPLATE_PIN, "manifest_id": GEN12_MANIFEST_ID, "schema": SCHEMA,
+                "workflow": "arda-release-gen12-continuity.yml", "secret": TEMPLATE_SECRET}
+    return {"pin": GEN13_TEMPLATE_PIN, "manifest_id": GEN13_MANIFEST_ID, "schema": GEN13_SCHEMA,
+            "workflow": "arda-release-gen13-boot.yml", "secret": GEN13_TEMPLATE_SECRET}
 
 
 def require(ok, reason):
@@ -66,31 +84,34 @@ def load_file(path, cap=CAP):
     return raw
 
 
-def template(raw):
-    require(sha(raw) == TEMPLATE_PIN, "reviewed_template_hash")
+def template(raw, generation=12):
+    prof = generation_profile(generation)
+    require(re.fullmatch(r"[0-9a-f]{64}", prof["pin"])
+            and re.fullmatch(r"measured-[0-9a-f]{32}", prof["manifest_id"]), f"gen{generation}_template_not_pinned")
+    require(sha(raw) == prof["pin"], "reviewed_template_hash")
     p = parse(raw)
     require(canonical(p) == raw and not DYNAMIC.intersection(p), "template_shape")
-    require(type(p["generation"]) is int and p["generation"] == 12
+    require(type(p["generation"]) is int and p["generation"] == generation
             and p["production_admission_authorized"] is False
             and p["schema"] == "arda.boot.deployment.v1"
             and p["boot_scope_path"] == "/sys/fs/cgroup/system.slice/arda-ring0.service"
-            and p["manifest_id"] == "measured-b28567e939474e3ea436872aadd9e1c3"
-            and len(p["artifacts"]) == 569, "gen12_boot_only")
+            and p["manifest_id"] == prof["manifest_id"]
+            and len(p["artifacts"]) == 569, f"gen{generation}_boot_only")
     return p
 
 
-def decode_template(encoded):
+def decode_template(encoded, generation=12):
     require(0 < len(encoded) <= 48000, "template_secret_size")
     stream = zlib.decompressobj()
     raw = stream.decompress(base64.b64decode(encoded, validate=True), CAP + 1)
     require(len(raw) <= CAP and stream.eof and not stream.unused_data
             and not stream.unconsumed_tail, "template_secret_compression")
-    return template(raw)
+    return template(raw, generation)
 
 
-def protect_context(env, mode):
+def protect_context(env, mode, generation=12):
     workflow = {"enroll": "arda-release-authority-enroll.yml",
-                "sign": "arda-release-gen12-continuity.yml"}[mode]
+                "sign": generation_profile(generation)["workflow"]}[mode]
     pin = env.get("ARDA_RELEASE_APPROVED_COMMIT", "")
     require(env.get("GITHUB_ACTIONS") == "true"
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
@@ -150,9 +171,10 @@ def valid_window(fields, now):
             "deployment_time_window")
 
 
-def issue(p, der, pin, valid_hours, temp=None, clock=None):
+def issue(p, der, pin, valid_hours, temp=None, clock=None, generation=12):
     # Revalidate even when called outside main() and before using the private key.
-    p = template(canonical(p))
+    p = template(canonical(p), generation)
+    prof = generation_profile(generation)
     require(re.fullmatch(r"[1-9][0-9]{0,2}", valid_hours)
             and int(valid_hours) <= 720, "release_lifetime")
     clock = clock or (lambda: int(time.time()))
@@ -173,17 +195,18 @@ def issue(p, der, pin, valid_hours, temp=None, clock=None):
         signature = load_file(sig, 64)
         require(len(signature) == 64, "release_signature_length")
     valid_window(dynamic, clock())
-    return {"schema": SCHEMA, "template_sha256": TEMPLATE_PIN,
+    return {"schema": prof["schema"], "template_sha256": prof["pin"],
             "public_pem_sha256": pin, "deployment_fields": dynamic,
             "signature_b64": base64.b64encode(signature).decode("ascii")}
 
 
-def assemble(p, receipt, pem, pin, now):
-    p = template(canonical(p))
+def assemble(p, receipt, pem, pin, now, generation=12):
+    p = template(canonical(p), generation)
+    prof = generation_profile(generation)
     public_key_check(pem, pin)
     require(type(receipt) is dict and set(receipt) == {"schema", "template_sha256", "public_pem_sha256",
-            "deployment_fields", "signature_b64"} and receipt["schema"] == SCHEMA
-            and receipt["template_sha256"] == TEMPLATE_PIN
+            "deployment_fields", "signature_b64"} and receipt["schema"] == prof["schema"]
+            and receipt["template_sha256"] == prof["pin"]
             and receipt["public_pem_sha256"] == pin, "detached_receipt_binding")
     fields = receipt["deployment_fields"]
     require(type(fields) is dict and fields.keys() == DYNAMIC and type(fields["deployment_id"]) is str
@@ -238,36 +261,46 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     for mode in ("enroll", "sign"):
         sub.add_parser(mode).add_argument("--output", required=True, type=Path)
+    sub.choices["sign"].add_argument("--generation", type=int, choices=(12, 13), default=12)
     encode = sub.add_parser("encode-template")
     encode.add_argument("--request", required=True, type=Path)
+    encode.add_argument("--generation", type=int, choices=(12, 13), default=12)
     verify = sub.add_parser("assemble")
+    verify.add_argument("--generation", type=int, choices=(12, 13), default=12)
     for name in ("request", "receipt", "public-key", "output"):
         verify.add_argument(f"--{name}", required=True, type=Path)
     verify.add_argument("--public-key-sha256", required=True)
     args = parser.parse_args()
     if args.mode in ("sign", "enroll"):
-        protect_context(os.environ, args.mode)
+        generation = getattr(args, "generation", 12)
+        protect_context(os.environ, args.mode, generation)
         temp = Path(os.environ["RUNNER_TEMP"])
         if args.mode == "enroll":
             enroll(os.environ.pop(TOKEN_SECRET, ""), args.output, temp)
         else:
-            p = decode_template(os.environ.pop(TEMPLATE_SECRET, ""))
+            prof = generation_profile(generation)
+            for name in (TEMPLATE_SECRET, GEN13_TEMPLATE_SECRET):
+                if name != prof["secret"]:
+                    os.environ.pop(name, None)
+            p = decode_template(os.environ.pop(prof["secret"], ""), generation)
             der = base64.b64decode(os.environ.pop(KEY_SECRET, ""), validate=True)
             result = issue(p, der, os.environ.get("ARDA_GEN12_RELEASE_PUBLIC_PEM_SHA256", ""),
-                           os.environ.get("ARDA_GEN12_RELEASE_VALID_HOURS", ""), temp=temp)
+                           os.environ.get("ARDA_GEN12_RELEASE_VALID_HOURS", ""), temp=temp,
+                           generation=generation)
             write_new(args.output, canonical(result) + b"\n")
-            print("GEN12_BOOT_SIGNATURE=ISSUED PRODUCTION_ADMISSION_AUTHORIZED=false")
+            print(f"GEN{generation}_BOOT_SIGNATURE=ISSUED PRODUCTION_ADMISSION_AUTHORIZED=false")
     else:
-        p = template(canonical(parse(load_file(args.request))["boot_deployment_fields"]))
+        p = template(canonical(parse(load_file(args.request))["boot_deployment_fields"]), args.generation)
         if args.mode == "encode-template":
             encoded = base64.b64encode(zlib.compress(canonical(p), 9))
             require(len(encoded) <= 48000, "template_secret_size")
             sys.stdout.buffer.write(encoded)  # Feed directly into gh secret set via a pipe.
         else:
             result = assemble(p, parse(load_file(args.receipt, 4096)),
-                              load_file(args.public_key, 8192), args.public_key_sha256, int(time.time()))
+                              load_file(args.public_key, 8192), args.public_key_sha256, int(time.time()),
+                              args.generation)
             write_new(args.output, canonical(result) + b"\n")
-            print("GEN12_BOOT_ENVELOPE=VERIFIED PRODUCTION_ADMISSION_AUTHORIZED=false")
+            print(f"GEN{args.generation}_BOOT_ENVELOPE=VERIFIED PRODUCTION_ADMISSION_AUTHORIZED=false")
 
 
 if __name__ == "__main__":
