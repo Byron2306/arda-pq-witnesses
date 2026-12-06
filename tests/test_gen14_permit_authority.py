@@ -115,8 +115,8 @@ class PermitTests(unittest.TestCase):
 
     def test_approved_inputs(self):
         env, inp = self.inputs()
-        plan, pid, ttl = pa.approved_inputs(env, inp)
-        self.assertEqual((plan, ttl), (PLAN, 300))
+        plan, pid, ttl, not_after = pa.approved_inputs(env, inp)
+        self.assertEqual((plan, ttl, not_after), (PLAN, 300, None))
         for k, v, reason in (("context_sha256", "d" * 64, "context_not_approved"),
                              ("boot_id", "11111111-1111-1111-1111-111111111111", "boot_not_approved"),
                              ("permit_id", "0" * 32, "permit_id_input_mismatch"),
@@ -129,6 +129,91 @@ class PermitTests(unittest.TestCase):
         env["ARDA_GEN14_PERMIT_PLAN_SHA256"] = "e" * 64
         with self.assertRaisesRegex(ValueError, "plan_not_approved"):
             pa.approved_inputs(env, inp)
+
+    def test_not_after_clips_expiry_to_r13_window(self):
+        env = self.issue(not_after=self.now + 40)
+        self.assertEqual(env["payload"]["expires_at"], self.now + 40)
+        self.assertEqual(self.issue(not_after=self.now + 900)["payload"]["expires_at"], self.now + 300)
+        with self.assertRaisesRegex(ValueError, "permit_window_too_short"):
+            self.issue(not_after=self.now + 4)
+        e, inp = self.inputs(not_after=str(self.now + 60))
+        self.assertEqual(pa.approved_inputs(e, inp, now=self.now)[3], self.now + 60)
+        for bad, reason in (("12", "not_after_format"), (str(self.now + 3), "not_after_too_close")):
+            e, inp = self.inputs(not_after=bad)
+            with self.assertRaisesRegex(ValueError, reason):
+                pa.approved_inputs(e, inp, now=self.now)
+
+    def test_inbox_envelope_is_strict(self):
+        session, run, att = "f" * 64, "123", "1"
+        req = {"certificate_sha256": CERT, "rekor_bundle_sha256": BUNDLE,
+               "permit_id": pa.bound_permit_id(CTX, CERT, BUNDLE), "not_after": str(self.now + 90)}
+
+        def wrap(envelope, raw=None):
+            data = raw if raw is not None else pa.canonical(envelope)
+            return json.dumps({"encoding": "base64", "content": base64.b64encode(data).decode()}).encode()
+        good = {"schema": pa.INBOX_SCHEMA, "session": session, "run_id": run, "run_attempt": att, "request": req}
+        self.assertEqual(pa.read_inbox(wrap(good), session, run, att), req)
+        for change, reason in (({"session": "e" * 64}, "inbox_binding"), ({"run_id": "124"}, "inbox_binding"),
+                               ({"schema": "x"}, "inbox_binding"),
+                               ({"request": dict(req, extra="1")}, "inbox_request_fields")):
+            with self.assertRaisesRegex(ValueError, reason):
+                pa.read_inbox(wrap(dict(good, **change)), session, run, att)
+        with self.assertRaisesRegex(ValueError, "inbox_not_canonical"):
+            pa.read_inbox(wrap(None, raw=json.dumps(good).encode()), session, run, att)
+
+    def test_inbox_wait_polls_then_times_out(self):
+        import urllib.error
+        calls = []
+
+        class Opener:
+            def open(self, req, timeout):
+                calls.append(req.full_url)
+                raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
+        clock = iter(range(0, 10000, 200))
+        with self.assertRaisesRegex(ValueError, "inbox_timeout"):
+            pa.wait_inbox("f" * 64, "1", "1", "t", deadline=500, opener=Opener(), sleep=lambda s: None,
+                          monotonic=lambda: next(clock))
+        self.assertTrue(calls and calls[0].endswith("?ref=arda-gen14-permit-inbox/" + "f" * 64))
+
+        class Refuse:
+            def open(self, req, timeout):
+                raise urllib.error.HTTPError(req.full_url, 403, "no", {}, None)
+        with self.assertRaisesRegex(ValueError, "inbox_http_refused"):
+            pa.wait_inbox("f" * 64, "1", "1", "t", opener=Refuse(), sleep=lambda s: None)
+
+    def test_ready_only_step_validates_pins_without_key(self):
+        e, inp = self.inputs()
+        sha40 = "1" * 40
+        base = dict(os.environ, GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="workflow_dispatch",
+                    GITHUB_REPOSITORY=pa.REPO, GITHUB_REPOSITORY_ID=pa.REPO_ID, GITHUB_REF="refs/heads/main",
+                    GITHUB_REF_PROTECTED="true", GITHUB_SHA=sha40, GITHUB_RUN_ID="77", GITHUB_RUN_ATTEMPT="1",
+                    GITHUB_WORKFLOW_REF=f"{pa.REPO}/.github/workflows/{pa.WORKFLOW}@refs/heads/main",
+                    ARDA_GEN14_PERMIT_APPROVED_COMMIT=sha40, ARDA_GEN14_PERMIT_ENABLED="true", **e,
+                    ARDA_IN_PLAN_B64=inp["plan_b64"], ARDA_IN_BOOT_ID=BOOT, ARDA_IN_CONTEXT_SHA256=CTX,
+                    ARDA_IN_TTL_SECONDS="300", ARDA_IN_SESSION="a" * 64)
+        tool = ROOT / "tools" / "gen14_permit_authority.py"
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "ready.json"
+            r = subprocess.run(["python3", "-I", "-B", str(tool), "sign", "--ready-only", "--output", str(out)],
+                               env=base, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            ready = json.loads(out.read_bytes())
+            self.assertEqual((ready["schema"], ready["run_id"], ready["plan_sha256"]),
+                             (pa.READY_SCHEMA, "77", pa.sha(pa.canonical(PLAN))))
+            r = subprocess.run(["python3", "-I", "-B", str(tool), "sign", "--ready-only", "--output",
+                                str(Path(td) / "r2.json")], env=dict(base, **{pa.KEY_SECRET: "x"}),
+                               capture_output=True, text=True)
+            self.assertIn("ready_step_must_not_hold_key", r.stderr)
+            r = subprocess.run(["python3", "-I", "-B", str(tool), "sign", "--ready-only", "--output",
+                                str(Path(td) / "r3.json")], env=dict(base, ARDA_IN_BOOT_ID="11111111-1111-1111-1111-111111111111"),
+                               capture_output=True, text=True)
+            self.assertIn("boot_not_approved", r.stderr)
+
+    def test_existing_artifact_refused(self):
+        pid = pa.bound_permit_id(CTX, CERT, BUNDLE)
+        pa.refuse_existing_artifact(pid, [{"name": pa.ARTIFACT_PREFIX + "0" * 32}])
+        with self.assertRaisesRegex(ValueError, "permit_already_issued"):
+            pa.refuse_existing_artifact(pid, [{"name": pa.ARTIFACT_PREFIX + pid}])
 
     def test_single_use_at_signer(self):
         pid = pa.bound_permit_id(CTX, CERT, BUNDLE)

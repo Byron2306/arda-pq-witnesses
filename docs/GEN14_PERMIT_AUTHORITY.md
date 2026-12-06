@@ -92,3 +92,28 @@ Anyone who can administer the repository, change this environment or approve its
 deployments can mint a permit for the pinned plan. A permit alone authorizes nothing: the
 host still needs the pinned context, a valid three-witness quorum with fresh R13 evidence,
 Rekor proof, the live checkpoint and the canary gate. This is not an HSM.
+
+## Ready-first mode (required for a live activation)
+
+`production_admission.activate` re-verifies the raw R13 capture with the activation clock, and
+the challenge lives at most 120 s (`r13_bridge`: `issued_at <= now < expires_at`, window <= 120).
+The permit must also expire no later than the certificate (`permit.expires_at <= checked
+expires_at`). A permit dispatched only after the certificate exists, and then waiting on
+environment approval and a cold runner, does not fit. Ready-first mode moves all of that
+before the capture:
+
+1. Pin `ARDA_GEN14_PERMIT_PLAN_SHA256`, `ARDA_GEN14_PERMIT_CONTEXT_SHA256`,
+   `ARDA_GEN14_PERMIT_BOOT_ID` and set `ARDA_GEN14_PERMIT_ENABLED=true`.
+2. Dispatch with `plan_b64`, `boot_id`, `context_sha256`, `ttl_seconds` and a fresh `session`
+   (`python3 tools/gen14_inbox.py session`). Approve the deployment. The key-free step
+   `sign --ready-only` re-checks the pins and uploads `arda-gen14-permit-ready`.
+3. After the certificate and Rekor bundle exist, post
+   `{certificate_sha256, rekor_bundle_sha256, permit_id, not_after}` with
+   `tools/gen14_inbox.py post --kind permit` (branch `arda-gen14-permit-inbox/<session>`).
+   `not_after` is the certificate's `proposal.expires_at`; the permit's `expires_at` is clipped to
+   it and the signer refuses if fewer than 5 s would remain.
+4. The signing step reads the inbox (bound to session, run id and attempt; canonical; exact
+   fields), refuses a permit_id that already has an artifact or a successful run, signs, and
+   uploads `arda-gen14-admission-permit-<permit_id>`.
+
+Direct mode (all inputs at dispatch) still works and also accepts `not_after`.

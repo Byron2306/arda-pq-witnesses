@@ -12,6 +12,12 @@ Modes
           arda-gen14-permit-authority). Refuses outside the approved context, for
           any input that differs from the environment's approved pins, and for a
           permit_id that an earlier successful run already issued.
+          Ready-first (input `session`): the run is dispatched and approved BEFORE
+          the R13 capture with only the pinned plan/boot/context; `sign --ready-only`
+          validates those and writes ready.json, then `sign` waits for the
+          certificate/Rekor digests on branch arda-gen14-permit-inbox/<session>.
+          This is needed because the host verifier requires the whole chain
+          (votes, Rekor, permit, activation) inside the 120 s R13 challenge window.
   verify  Offline, any machine. Checks a permit exactly as the host verifier does.
   check-public-key  Validates a public PEM's shape and prints its SHA-256.
 """
@@ -46,6 +52,15 @@ PERMIT_FIELDS = PLAN_FIELDS | {"schema", "permit_id", "boot_id", "issued_at", "e
                                "production_cutover_authorized"} | set(BINDINGS)
 MAX_TTL = 300
 MIN_TTL = 30
+MIN_WINDOW = 5  # a permit clipped to not_after must still leave this many seconds
+INBOX_PREFIX = "arda-gen14-permit-inbox/"
+INBOX_FILE = "permit-request.json"
+INBOX_SCHEMA = "arda.gen14.permit_inbox.v1"
+READY_SCHEMA = "arda.gen14.permit_ready.v1"
+INBOX_REQUEST_FIELDS = frozenset({"certificate_sha256", "rekor_bundle_sha256", "permit_id", "not_after"})
+INBOX_DEADLINE = 540
+ARTIFACT_PREFIX = "arda-gen14-admission-permit-"
+SESSION = re.compile(r"[0-9a-f]{64}")
 DER_KEY_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
 SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 OPENSSL = "/usr/bin/openssl"
@@ -158,8 +173,8 @@ def protect_context(env):
             and env.get("ARDA_GEN14_PERMIT_ENABLED") == "true", "unapproved_workflow_context")
 
 
-def approved_inputs(env, inputs):
-    """Every request field must equal what Byron pinned in the protected environment."""
+def approved_static(env, inputs):
+    """Plan, boot, context and ttl: known before the R13 capture, pinned by Byron."""
     plan_raw = base64.b64decode(inputs["plan_b64"], validate=True)
     require(0 < len(plan_raw) <= 4096, "plan_size")
     plan = check_plan(parse(plan_raw))
@@ -170,12 +185,29 @@ def approved_inputs(env, inputs):
             and inputs["context_sha256"] == env["ARDA_GEN14_PERMIT_CONTEXT_SHA256"], "context_not_approved")
     require(UUID.fullmatch(env.get("ARDA_GEN14_PERMIT_BOOT_ID", "") or "x")
             and inputs["boot_id"] == env["ARDA_GEN14_PERMIT_BOOT_ID"], "boot_not_approved")
+    require(re.fullmatch(r"[1-9][0-9]{1,2}", inputs["ttl_seconds"] or "")
+            and MIN_TTL <= int(inputs["ttl_seconds"]) <= MAX_TTL, "permit_ttl")
+    return plan, int(inputs["ttl_seconds"])
+
+
+def approved_bindings(inputs, now):
+    """Certificate/Rekor digests, recomputed permit_id and optional not_after (R13 expiry)."""
     require(hex64(inputs["certificate_sha256"]) and hex64(inputs["rekor_bundle_sha256"]), "binding_digests")
     pid = bound_permit_id(inputs["context_sha256"], inputs["certificate_sha256"], inputs["rekor_bundle_sha256"])
     require(inputs["permit_id"] == pid, "permit_id_input_mismatch")
-    require(re.fullmatch(r"[1-9][0-9]{1,2}", inputs["ttl_seconds"] or "")
-            and MIN_TTL <= int(inputs["ttl_seconds"]) <= MAX_TTL, "permit_ttl")
-    return plan, pid, int(inputs["ttl_seconds"])
+    not_after = inputs.get("not_after", "")
+    if not_after in ("", None):
+        return pid, None
+    require(type(not_after) is str and re.fullmatch(r"[1-9][0-9]{9}", not_after), "not_after_format")
+    require(int(not_after) - now >= MIN_WINDOW, "not_after_too_close")
+    return pid, int(not_after)
+
+
+def approved_inputs(env, inputs, now=None):
+    """Every request field must equal what Byron pinned in the protected environment."""
+    plan, ttl = approved_static(env, inputs)
+    pid, not_after = approved_bindings(inputs, int(time.time()) if now is None else now)
+    return plan, pid, ttl, not_after
 
 
 def refuse_reissue(permit_id, runs, current_run_id):
@@ -195,6 +227,73 @@ def refuse_reissue(permit_id, runs, current_run_id):
                 "permit_already_issued")
 
 
+def refuse_existing_artifact(permit_id, artifacts):
+    """Second signer-side guard: a permit artifact for this permit_id must not exist yet."""
+    require(type(artifacts) is list, "artifact_listing_invalid")
+    for a in artifacts:
+        require(type(a) is dict and type(a.get("name")) is str, "artifact_listing_invalid")
+        require(a["name"] != ARTIFACT_PREFIX + permit_id, "permit_already_issued")
+
+
+def gh_json_lines(token, path, jq):
+    env = dict(CHILD_ENV, GH_TOKEN=token, GH_HOST="github.com", GH_PROMPT_DISABLED="1",
+               HOME=os.environ.get("HOME", "/tmp"))
+    result = subprocess.run(["gh", "api", "--paginate", "--jq", jq, path],
+                            env=env, capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+    require(result.returncode == 0, "github_listing_failed")
+    return [parse(line) for line in result.stdout.decode("utf-8").splitlines() if line.strip()]
+
+
+def list_artifacts(token, permit_id):
+    return gh_json_lines(token, f"repos/{REPO}/actions/artifacts?per_page=100&name={ARTIFACT_PREFIX}{permit_id}",
+                         ".artifacts[] | {name}")
+
+
+def read_inbox(raw, session, run_id, attempt):
+    """Strict decode of the GitHub contents API response for the inbox file."""
+    require(len(raw) <= 65536, "inbox_size")
+    body = parse(raw)
+    require(type(body) is dict and body.get("encoding") == "base64", "inbox_encoding")
+    data = base64.b64decode("".join(body["content"].split()), validate=True)
+    require(len(data) <= 4096, "inbox_envelope_size")
+    env = parse(data)
+    require(canonical(env) == data, "inbox_not_canonical")
+    require(type(env) is dict and env.keys() == {"schema", "session", "run_id", "run_attempt", "request"}
+            and (env["schema"], env["session"], env["run_id"], env["run_attempt"])
+            == (INBOX_SCHEMA, session, run_id, attempt), "inbox_binding")
+    req = env["request"]
+    require(type(req) is dict and req.keys() == INBOX_REQUEST_FIELDS
+            and all(type(req[k]) is str for k in INBOX_REQUEST_FIELDS), "inbox_request_fields")
+    return req
+
+
+def wait_inbox(session, run_id, attempt, token, deadline=INBOX_DEADLINE, opener=None, sleep=time.sleep,
+               monotonic=time.monotonic):
+    import urllib.error
+    import urllib.request
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    url = (f"https://api.github.com/repos/{REPO}/contents/{INBOX_FILE}?ref={INBOX_PREFIX}{session}")
+    end = monotonic() + deadline
+    while monotonic() < end:
+        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
+                                                   "Accept": "application/vnd.github+json",
+                                                   "User-Agent": "ARDA-Gen14-Permit-Inbox",
+                                                   "Cache-Control": "no-cache"})
+        try:
+            with opener.open(req, timeout=15) as resp:
+                raw = resp.read(65537)
+        except urllib.error.HTTPError as err:
+            require(err.code == 404, "inbox_http_refused")
+            sleep(1)
+            continue
+        return read_inbox(raw, session, run_id, attempt)
+    raise ValueError("inbox_timeout")
+
+
 def list_runs(token):
     env = dict(CHILD_ENV, GH_TOKEN=token, GH_HOST="github.com", GH_PROMPT_DISABLED="1",
                HOME=os.environ.get("HOME", "/tmp"))
@@ -205,12 +304,18 @@ def list_runs(token):
     return [parse(line) for line in result.stdout.decode("utf-8").splitlines() if line.strip()]
 
 
-def issue(plan, boot_id, bindings, ttl, der, pin, temp=None, clock=None):
+def issue(plan, boot_id, bindings, ttl, der, pin, temp=None, clock=None, not_after=None):
     check_plan(plan)
     require(len(der) == len(DER_KEY_PREFIX) + 32 and der.startswith(DER_KEY_PREFIX), "permit_private_key_type")
     clock = clock or (lambda: int(time.time()))
     issued = clock()
-    payload = dict(plan, schema=SCHEMA, boot_id=boot_id, issued_at=issued, expires_at=issued + ttl,
+    expires = issued + ttl
+    if not_after is not None:
+        # The host requires permit.expires_at <= the certificate/R13 expiry.
+        require(type(not_after) is int, "not_after_format")
+        expires = min(expires, not_after)
+    require(expires - issued >= MIN_WINDOW, "permit_window_too_short")
+    payload = dict(plan, schema=SCHEMA, boot_id=boot_id, issued_at=issued, expires_at=expires,
                    production_cutover_authorized=True, permit_id=bound_permit_id(*bindings),
                    **dict(zip(BINDINGS, bindings)))
     check_payload(payload)
@@ -261,6 +366,8 @@ def main():
     sub = ap.add_subparsers(dest="mode", required=True)
     s = sub.add_parser("sign")
     s.add_argument("--output", required=True, type=Path)
+    s.add_argument("--ready-only", action="store_true",
+                   help="ready-first: validate the pinned plan/boot/context and write ready.json only")
     v = sub.add_parser("verify")
     v.add_argument("--permit", required=True, type=Path)
     v.add_argument("--public-key", required=True, type=Path)
@@ -277,14 +384,37 @@ def main():
         protect_context(env)
         inputs = {k: env.get("ARDA_IN_" + k.upper(), "") for k in
                   ("plan_b64", "boot_id", "context_sha256", "certificate_sha256", "rekor_bundle_sha256",
-                   "permit_id", "ttl_seconds")}
-        plan, pid, ttl = approved_inputs(env, inputs)
-        refuse_reissue(pid, list_runs(env.pop("GITHUB_TOKEN_FOR_RUNS", "")), int(env.get("GITHUB_RUN_ID", "0")))
+                   "permit_id", "ttl_seconds", "not_after", "session")}
+        session = inputs.pop("session")
+        require(session == "" or SESSION.fullmatch(session), "session_format")
+        token = env.pop("GITHUB_TOKEN_FOR_RUNS", "")
+        run_id, attempt = env.get("GITHUB_RUN_ID", ""), env.get("GITHUB_RUN_ATTEMPT", "")
+        require(re.fullmatch(r"[0-9]+", run_id) and re.fullmatch(r"[0-9]+", attempt), "run_identity")
+        plan, ttl = approved_static(env, inputs)
+        if args.ready_only:
+            require(session != "", "ready_only_requires_session")
+            require(KEY_SECRET not in env, "ready_step_must_not_hold_key")
+            ready = dict(schema=READY_SCHEMA, session=session, run_id=run_id, run_attempt=attempt,
+                         commit=env["GITHUB_SHA"], plan_sha256=sha(canonical(plan)), boot_id=inputs["boot_id"],
+                         context_sha256=inputs["context_sha256"], production_authorized=False)
+            write_new(args.output, canonical(ready))
+            print("GEN14_PERMIT=READY session=" + session)
+            return
+        if session:
+            require(not any(inputs[k] for k in INBOX_REQUEST_FIELDS), "ready_first_inputs_come_from_inbox")
+            inputs.update(wait_inbox(session, run_id, attempt, token))
+        pid, not_after = approved_bindings(inputs, int(time.time()))
+        refuse_reissue(pid, list_runs(token), int(run_id))
+        refuse_existing_artifact(pid, list_artifacts(token, pid))
         der = base64.b64decode(env.pop(KEY_SECRET, ""), validate=True)
         result = issue(plan, inputs["boot_id"], tuple(inputs[k] for k in BINDINGS), ttl, der,
-                       env.get("ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256", ""), temp=Path(env["RUNNER_TEMP"]))
+                       env.get("ARDA_GEN14_PERMIT_PUBLIC_PEM_SHA256", ""), temp=Path(env["RUNNER_TEMP"]),
+                       not_after=not_after)
         del der
         write_new(args.output, canonical(result) + b"\n")
+        if env.get("GITHUB_OUTPUT"):
+            with open(env["GITHUB_OUTPUT"], "a", encoding="ascii") as out:
+                out.write(f"permit_id={pid}\n")
         print(f"GEN14_PERMIT=ISSUED permit_id={pid} issued_at={result['payload']['issued_at']} "
               f"expires_at={result['payload']['expires_at']}")
     elif args.mode == "verify":
