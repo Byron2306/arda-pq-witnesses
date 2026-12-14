@@ -26,7 +26,7 @@ TOKEN_SECRET = "ARDA_GEN12_ENROLLMENT_STORE_TOKEN"
 # staged and its reviewed template generated; fill them in a reviewed commit.
 # Previous: TEMPLATE_PIN 48305e55928ab79be3357f0343b13efbc8a6b905dec25ba27edc2ef9cc8bc5ec,
 #           manifest measured-b28567e939474e3ea436872aadd9e1c3.
-TEMPLATE_PIN = "ae01a888e4dc9cc43f247c5b692a705b51850e58b50c34aefad60bc9b19af9a3"
+TEMPLATE_PIN = "1b21d24b13ea0cfc2b326b2371a8d41ab2d6ffd78631a74f24816363ede99873"
 GEN12_MANIFEST_ID = "measured-67a5074e86a440bc9afe62993fb0baf8"
 LEGACY_PEM_PIN = "b8119d39f6d27567f641f5d9a603074a30f31e4e55c2e06af536b9febaf69253"
 DOMAIN = b"ARDA/BOOT-DEPLOYMENT/v1\0"
