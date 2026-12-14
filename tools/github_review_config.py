@@ -7,7 +7,7 @@ from pathlib import Path
 from github_review_inbox import canonical
 
 IMAGE='ghcr.io/byron2306/arda-pq-witness@sha256:02dc4bacda942f58d040cc9093174d2cd6fc84fafc098bf0263a4ff61bda99bd'
-POLICY='30f2dd836a36a85e5c16693b71171825b159d6da852ee595542cf03779bbc976'
+POLICY='607934f23fc0e031bfe4dffff9b4a0c6ad209164e1f16631d7604e9e8c31db84'
 
 def validate(env):
     config_raw=env['ARDA_GITHUB_CONFIG_JSON'].encode();policy=env['ARDA_ENROLLMENT_JSON'].encode()
