@@ -43,7 +43,7 @@ class ProviderWitnessTests(unittest.TestCase):
     def test_every_staging_binding_is_enforced(self):
         witness=self.witness('hf')
         for field in q.BINDINGS-{'r13_evidence_sha256'}:
-            req=copy.deepcopy(F.request);req['proposal'][field]=15 if field=='generation' else 'substituted'
+            req=copy.deepcopy(F.request);req['proposal'][field]=16 if field=='generation' else 'substituted'
             with self.subTest(field=field),self.assertRaises(ValueError):witness.review(req)
     def test_missing_or_fake_attestation_refused(self):
         witness=self.witness('hf')

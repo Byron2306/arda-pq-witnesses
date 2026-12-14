@@ -11,6 +11,7 @@ from arda_quorum.enrollment import assemble
 from arda_quorum.crypto import Backends
 from arda_quorum.quorum import canonical,strict_load,sha,hex64,need
 from arda_quorum.proposal import validate_request
+from arda_quorum.generation import STAGE_INPUT
 ROOT=Path(__file__).resolve().parents[1]
 
 def read(path,cap=65536):
@@ -30,7 +31,7 @@ def main():
             need(raw==canonical(record),'canonical_registration_required');records.append(record);pins[provider]=getattr(a,provider+'_pin')
         result=assemble(c,records,pins,epoch=a.epoch,now=int(time.time()),backends=Backends())
         need(re.fullmatch('[0-9a-f]{40}',a.github_commit),'approved_github_commit_required')
-        stage=(ROOT/'inputs/generation14-staging-request.json').read_bytes();stage_pin=sha(stage);validate_request(stage,stage_pin)
+        stage=(ROOT/STAGE_INPUT).read_bytes();stage_pin=sha(stage);validate_request(stage,stage_pin)
         source=(ROOT/'REVIEWED_SOURCE_FILES.json').read_bytes()
         need(strict_load(source)['request_sha256']==stage_pin,'source_manifest_stage_binding')
         policy=canonical(result['policy']);files={'enrollment.json':policy,'enrollment-result.json':canonical(result)}

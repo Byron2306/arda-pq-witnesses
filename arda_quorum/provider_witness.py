@@ -11,6 +11,7 @@ import time
 from .crypto import validate_key
 from .quorum import canonical,strict_load,sha,need,enrollment,proposal_check,DOMAIN,PROFILES,hex64
 from .proposal import validate_request
+from . import generation as GEN
 from .r13_bridge import PinnedR13
 
 REQUEST_FIELDS={'schema','proposal','capture'}
@@ -61,7 +62,7 @@ class ReviewWitness:
         need(not self.source_root.is_symlink() and self.source_root.is_dir(),'provider_source_root')
         need(self.sources.keys()=={'schema','request_sha256','files','boundary'} and self.sources['schema']=='arda.pq.reviewed_source_closure.v1'
              and self.sources['request_sha256']==stage_request_sha256,'provider_source_manifest_binding')
-        need(type(self.sources['files']) is list and len(self.sources['files'])==26,'provider_source_count')
+        need(type(self.sources['files']) is list and len(self.sources['files'])==GEN.SOURCE_FILES,'provider_source_count')
         self.artifacts=dict(d['artifacts'])
         if provider=='github':self.check_sources()
         self.signer=OpenSSLSigner(self.witness['algorithm'],private_key_der)
