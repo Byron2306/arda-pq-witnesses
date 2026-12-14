@@ -28,6 +28,9 @@ import json
 import os
 from pathlib import Path
 import re
+
+TARGET_GENERATION = 15  # must equal arda_quorum.generation.TARGET
+PRIOR_GENERATION = 12   # must equal arda_quorum.generation.PRIOR
 import subprocess
 import sys
 import tempfile
@@ -40,9 +43,9 @@ WORKFLOW = "arda-gen14-permit.yml"
 KEY_SECRET = "ARDA_GEN14_PERMIT_ED25519_PKCS8_B64"
 RUN_TITLE = "ARDA Gen14 permit "
 # The two domains below must equal tools/production_admission.py (cross-checked in tests).
-ID_DOMAIN = b"ARDA/GEN14/ADMISSION-PERMIT/v1\0"
-SIGNING_DOMAIN = b"ARDA/GEN14/ADMISSION-AUTHORIZATION/v1\0"
-SCHEMA = "arda.gen14.admission_permit.v1"
+ID_DOMAIN = b"ARDA/GEN15/ADMISSION-PERMIT/v1\0"
+SIGNING_DOMAIN = b"ARDA/GEN15/ADMISSION-AUTHORIZATION/v1\0"
+SCHEMA = "arda.gen15.admission_permit.v1"
 RING = "/sys/fs/cgroup/system.slice/arda-ring0.service"
 NODE = "debian"
 PLAN_FIELDS = frozenset({"action", "scope_id", "scope_path", "generation", "prior_generation",
@@ -55,8 +58,8 @@ MIN_TTL = 30
 MIN_WINDOW = 5  # a permit clipped to not_after must still leave this many seconds
 INBOX_PREFIX = "arda-gen14-permit-inbox/"
 INBOX_FILE = "permit-request.json"
-INBOX_SCHEMA = "arda.gen14.permit_inbox.v1"
-READY_SCHEMA = "arda.gen14.permit_ready.v1"
+INBOX_SCHEMA = "arda.gen15.permit_inbox.v1"
+READY_SCHEMA = "arda.gen15.permit_ready.v1"
 INBOX_REQUEST_FIELDS = frozenset({"certificate_sha256", "rekor_bundle_sha256", "permit_id", "not_after"})
 INBOX_DEADLINE = 540
 ARTIFACT_PREFIX = "arda-gen14-admission-permit-"
@@ -107,14 +110,14 @@ def bound_permit_id(context_sha256, certificate_sha256, rekor_bundle_sha256):
 
 def check_plan(plan):
     require(type(plan) is dict and plan.keys() == PLAN_FIELDS, "plan_fields")
-    require(plan["action"] == "activate" and type(plan["generation"]) is int and plan["generation"] == 14
-            and type(plan["prior_generation"]) is int and plan["prior_generation"] == 12
+    require(plan["action"] == "activate" and type(plan["generation"]) is int and plan["generation"] == TARGET_GENERATION
+            and type(plan["prior_generation"]) is int and plan["prior_generation"] == PRIOR_GENERATION
             and plan["scope_path"] == RING and plan["node_id"] == NODE
             and type(plan["scope_id"]) is int and 0 < plan["scope_id"] < 1 << 64
             and type(plan["manifest_id"]) is str
             and re.fullmatch(r"measured-[0-9a-f]{32}", plan["manifest_id"])
             and type(plan["manifest_digest"]) is str
-            and re.fullmatch(r"sha256:[0-9a-f]{64}", plan["manifest_digest"]), "plan_not_gen12_to_gen14")
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", plan["manifest_digest"]), "plan_not_gen12_to_gen15")
     return plan
 
 

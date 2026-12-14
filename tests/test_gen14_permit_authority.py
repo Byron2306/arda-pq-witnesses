@@ -13,7 +13,7 @@ from tools import gen14_permit_authority as pa
 ROOT = Path(__file__).resolve().parents[1]
 CTX, CERT, BUNDLE = "a" * 64, "b" * 64, "c" * 64
 BOOT = "ae384e3f-5809-47e8-ad15-6f26fed88302"
-PLAN = {"action": "activate", "scope_id": 50797, "scope_path": pa.RING, "generation": 14,
+PLAN = {"action": "activate", "scope_id": 50797, "scope_path": pa.RING, "generation": 15,
         "prior_generation": 12, "node_id": "debian",
         "manifest_id": "measured-" + "1" * 32, "manifest_digest": "sha256:" + "2" * 64}
 
@@ -78,7 +78,7 @@ class PermitTests(unittest.TestCase):
 
     def test_tamper_refused(self):
         env = self.issue()
-        for field, value in (("scope_id", 1), ("generation", 15), ("boot_id", "11111111-1111-1111-1111-111111111111"),
+        for field, value in (("scope_id", 1), ("generation", 14), ("boot_id", "11111111-1111-1111-1111-111111111111"),
                              ("expires_at", self.now + 200)):
             bad = copy.deepcopy(env)
             bad["payload"][field] = value
@@ -98,7 +98,7 @@ class PermitTests(unittest.TestCase):
             self.issue(ttl=301)
         for k, v in (("generation", 13), ("prior_generation", 11), ("action", "rollback"),
                      ("scope_path", "/sys/fs/cgroup/x"), ("node_id", "acer")):
-            with self.assertRaisesRegex(ValueError, "plan_not_gen12_to_gen14"):
+            with self.assertRaisesRegex(ValueError, "plan_not_gen12_to_gen15"):
                 self.issue(plan=dict(PLAN, **{k: v}))
         with self.assertRaisesRegex(ValueError, "plan_fields"):
             self.issue(plan=dict(PLAN, extra=1))

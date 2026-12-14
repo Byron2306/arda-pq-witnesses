@@ -30,7 +30,7 @@ SESSION = re.compile(r"[0-9a-f]{64}")
 KINDS = {
     "review": ("arda-review-inbox/", "request.json", "arda.github.review_inbox.v1"),
     "rekor": ("arda-rekor-inbox/", "rekor-request.json", "arda.rekor.commitment_inbox.v1"),
-    "permit": ("arda-gen14-permit-inbox/", "permit-request.json", "arda.gen14.permit_inbox.v1"),
+    "permit": ("arda-gen14-permit-inbox/", "permit-request.json", "arda.gen15.permit_inbox.v1"),
 }
 PERMIT_FIELDS = {"certificate_sha256", "rekor_bundle_sha256", "permit_id", "not_after"}
 
