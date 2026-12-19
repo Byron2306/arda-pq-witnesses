@@ -1,0 +1,64 @@
+# ARDA gen16 remote witness quorum voter (additive; does not touch existing permit/release/review workflows).
+# Environments:
+#   arda-quorum-routine   - no reviewer; main only
+#   arda-quorum-admission - required reviewer: Byron2306; wait timer 0; main only
+# Secret (per environment): ARDA_QUORUM_GH_SIGNING_KEY (Ed25519 PKCS#8 PEM). Never echoed; 0600 temp file.
+name: arda-quorum-vote
+on:
+  workflow_dispatch:
+    inputs:
+      request_url:
+        description: "HTTPS URL of the arda.verdict_request.v16 JSON"
+        required: true
+      request_digest:
+        description: "expected request_digest (64 hex)"
+        required: true
+      tier:
+        description: "routine | admission"
+        required: true
+        default: routine
+permissions:
+  contents: read
+concurrency:
+  group: quorum-vote-${{ inputs.request_digest }}
+  cancel-in-progress: false
+jobs:
+  vote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ inputs.tier == 'admission' && 'arda-quorum-admission' || 'arda-quorum-routine' }}
+    steps:
+      - name: Validate inputs
+        env:
+          DIGEST: ${{ inputs.request_digest }}
+          TIER: ${{ inputs.tier }}
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo "bad digest"; exit 2; }
+          [[ "$TIER" == routine || "$TIER" == admission ]] || { echo "bad tier"; exit 2; }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Ensure python3-cryptography
+        run: |
+          python3 -c "import cryptography" 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography; }
+      - name: Fetch request
+        env:
+          URL: ${{ inputs.request_url }}
+        run: curl -fsSL --max-filesize 262144 --proto '=https' "$URL" -o request.json
+      - name: Vote
+        env:
+          KEY: ${{ secrets.ARDA_QUORUM_GH_SIGNING_KEY }}
+          DIGEST: ${{ inputs.request_digest }}
+          TIER: ${{ inputs.tier }}
+        run: |
+          umask 077; kf=$(mktemp); printf '%s' "$KEY" > "$kf"; unset KEY
+          trap 'rm -f "$kf"' EXIT
+          python3 quorum/run_vote.py --request request.json \
+            --pins "quorum/pins/quorum-pins-${TIER}.json" \
+            --out vote.json --key-path "$kf" --seq "${{ github.run_id }}" \
+            --expected-request-digest "$DIGEST"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: vote-${{ inputs.request_digest }}
+          path: vote.json
+          retention-days: 30
