@@ -1,4 +1,5 @@
 """Load operator-pinned public configuration and provider-held runtime secrets."""
+from . import generation as GEN
 import os
 from pathlib import Path
 import re
@@ -49,7 +50,7 @@ def load_runtime(provider,root=None,environ=None,clock=None):
     need(type(value) is str,'provider_private_key_secret_missing')
     private=unbase64(value,16384)
     return ReviewWitness(provider=provider,policy_bytes=policy_bytes,
-        policy_file_sha256=config['policy_file_sha256'],stage_bytes=(root/'inputs/generation14-staging-request.json').read_bytes(),
+        policy_file_sha256=config['policy_file_sha256'],stage_bytes=(root/GEN.STAGE_INPUT).read_bytes(),
         stage_request_sha256=config['stage_request_sha256'],verifier_pem=(public/'verifier-public.pem').read_bytes(),
         ak_pem=(public/'ak-public.pem').read_bytes(),approved_pcrs=strict_load((public/'approved-pcrs.json').read_bytes()),
         private_key_der=private,source_root=root,source_manifest_bytes=(root/'REVIEWED_SOURCE_FILES.json').read_bytes(),

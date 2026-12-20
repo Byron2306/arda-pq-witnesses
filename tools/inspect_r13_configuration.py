@@ -27,7 +27,7 @@ def public_pin(path):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--out',type=Path,required=True);parser.add_argument('--state-dir',type=Path,default=Path.home()/'.local/state/arda-r13-cloudflare')
     args=parser.parse_args()
-    raw=(ROOT/'inputs/generation14-staging-request.json').read_bytes();validate_request(raw,REVIEWED_REQUEST_SHA256)
+    raw=(ROOT/'inputs/generation16-staging-request.json').read_bytes();validate_request(raw,REVIEWED_REQUEST_SHA256)
     deployment=strict_load(raw)['deployment']
     expected=dict(verifier_spki_sha256=deployment['r13_verifier_spki_sha256'],policy_sha256=deployment['r13_policy_sha256'],
         ak_spki_sha256=deployment['r13_ak_spki_sha256'],node_id=deployment['r13_subject_node_id'])

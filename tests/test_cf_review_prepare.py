@@ -28,7 +28,7 @@ class CFReviewPreparationTests(unittest.TestCase):
   self.assertEqual(list(self.output.iterdir()),[])
  def test_wrong_r13_public_key_refuses_instead_of_repinning(self):
   import shutil
-  other=self.base/'root';shutil.copytree(ROOT/'providers/public-r13',other/'providers/public-r13');(other/'inputs').mkdir();shutil.copyfile(ROOT/'inputs/generation14-staging-request.json',other/'inputs/generation14-staging-request.json');(other/'providers/public-r13/verifier-public.pem').write_text('invalid')
+  other=self.base/'root';shutil.copytree(ROOT/'providers/public-r13',other/'providers/public-r13');(other/'inputs').mkdir();shutil.copyfile(ROOT/'inputs/generation16-staging-request.json',other/'inputs/generation16-staging-request.json');(other/'providers/public-r13/verifier-public.pem').write_text('invalid')
   with self.assertRaises(ValueError):self.prepare(root=other)
  def test_foreign_provider_identity_or_invalid_anchor_cannot_emit_runtime_config(self):
   self.policy['witnesses'][0]['witness_id']='github:other.repository';self.p.write_bytes(canon(self.policy))
