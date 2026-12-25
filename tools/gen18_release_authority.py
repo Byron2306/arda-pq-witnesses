@@ -6,7 +6,7 @@ arda-foedus-gen18-boot.service (so arda-ring0 keeps its verified loader checkpoi
 all 4 GEN18 infrastructure binaries are measured in the GEN18 measured manifest). Uses the existing
 enrolled Gen12 release key (pin 49a41a66...) and its own template secret/workflow so Gen16/Gen17 stay untouched.
 FAIL-CLOSED: TEMPLATE_PIN, GEN18_R13_POLICY, GEN18_MANIFEST_ID, and GEN18_MANIFEST_DIGEST must be
-pinned from the GEN18 measured manifest measured-065b33102cb04ff88ad331d7b3ef5814 and the K+ PCR 11 forecast."""
+pinned from the GEN18 measured manifest measured-ecf36c7885fb4c53833d84dd6ca93b08 and the K+ PCR 11 forecast."""
 import argparse
 import base64
 import hashlib
@@ -29,10 +29,10 @@ TEMPLATE_SECRET = "ARDA_GEN18_RELEASE_TEMPLATE_ZLIB_B64"
 # Gen17 boot template: gen16 boot template 2213da40 with the gen15-foedus-r1 FOEDUS artifacts replaced by
 # /usr/lib/arda/releases/gen17-foedus-r1 (573 artifacts), still generation 16 and manifest measured-6524e9b6.
 # Built by Integritas-Mechanicus gen17/rollout/make_gen17_boot_template.py (build-gen17/gen17-boot-template.json).
-TEMPLATE_PIN = "3d4018f8dc16146e5bf282d75cfe1d16382c12070d80ffd0255c5729dee53c22"
-GEN18_R13_POLICY = "805a4d03594f7dfeda38822f120bc0fff6b0ada248db6eb658df9f00239a7f35"
-GEN18_MANIFEST_ID = "measured-065b33102cb04ff88ad331d7b3ef5814"
-GEN18_MANIFEST_DIGEST = "sha256:4c489af730d1a4b89b4d06bb9694d457815a64fa48da66594c432d383edce9ab"
+TEMPLATE_PIN = "c87badc5ad0f27fc8503ef3b48acc642d67d2d9d6ea836cfd5dea0f99bc0dc15"
+GEN18_R13_POLICY = "e7ea13597b3c5bdc7fbaf4dc05052e304e81ee2934c12603cd081e73a1f683e2"
+GEN18_MANIFEST_ID = "measured-ecf36c7885fb4c53833d84dd6ca93b08"
+GEN18_MANIFEST_DIGEST = "sha256:2ff4cfb51bfa373565c4e0572f03572a99d2ecf446d0968999013bb3c6651af7"
 GEN18_BASE_LOADER = "/usr/lib/arda/releases/gen17-foedus-r1/arda_os/backend/services/bpf/foedus_gen17_loader"
 GEN18_BASE_OBJECT = "/usr/lib/arda/releases/gen17-foedus-r1/arda_os/backend/services/bpf/arda_physical_lsm.foedus-gen17.o"
 GEN18_ARTIFACTS = 573

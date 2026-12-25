@@ -58,7 +58,7 @@ class Gen18ReleaseTests(unittest.TestCase):
 
     def test_pins(self):
         self.assertEqual(type(self)._real_pin,
-                         "3d4018f8dc16146e5bf282d75cfe1d16382c12070d80ffd0255c5729dee53c22")
+                         "c87badc5ad0f27fc8503ef3b48acc642d67d2d9d6ea836cfd5dea0f99bc0dc15")
         self.assertEqual(signer.KEY_SECRET, "ARDA_GEN12_RELEASE_ED25519_PKCS8_B64")
         self.assertEqual(signer.TEMPLATE_SECRET, "ARDA_GEN18_RELEASE_TEMPLATE_ZLIB_B64")
         self.assertEqual(signer.SCHEMA, "arda.gen18.detached-boot-signature.v1")
