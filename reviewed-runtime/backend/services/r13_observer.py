@@ -12,12 +12,12 @@ from types import SimpleNamespace
 import uuid
 
 from cryptography.hazmat.primitives import serialization
-from .arda_bpf_authority import verify_attachment, BPFTOOL
+from .arda_bpf_authority import verify_attachment
 from .deployment_profile import load_profile
 from .firmware_evidence import assess, parse_pcrs
 from .measured_identity import MeasuredProjectionGenerationStore
 from .production_files import protected_bytes, protected_json, publish_json
-from .projection_bpf import BpfProjectionAdapter, PIN_ROOT
+from .projection_bpf import BpfProjectionAdapter, PIN_ROOT, verify_pinned_lsm_link
 from .projection_ctl import DATABASE
 from .projection_journal import Journal, _need, TERMINAL
 from .r13 import attest_cloud, r13_v2 as v2
@@ -83,8 +83,8 @@ def live_snapshot(journal, adapter, deployment):
         _need(capacity>=p['minimum_map_capacity'] and capacity-len(state[name])>=p['minimum_free_rows'],
               'observer_live_capacity_or_headroom')
     authority=verify_attachment(str(PIN_ROOT));_need(authority['verified'],'observer_kernel_authority')
-    pin=json.loads(subprocess.check_output([BPFTOOL,'-j','link','show','pinned',str(PIN_ROOT/'authority_link')],timeout=10))
-    _need(pin['id']==authority['link_id'] and pin['prog_id']==authority['program_id'],'observer_authority_pin')
+    verify_pinned_lsm_link(PIN_ROOT/'authority_link', expected_link_id=authority['link_id'],
+                           expected_program_id=authority['program_id'])
     raw=subprocess.check_output(['/usr/bin/tpm2_pcrread','-T','device:/dev/tpmrm0',v2.PCR_SELECTION],text=True,timeout=10)
     return dict(boot_id=journal.boot_id(),primary=primary[0],authority=authority,
         pcrs={str(k):v for k,v in parse_pcrs(raw).items()},
