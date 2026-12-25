@@ -5,7 +5,7 @@ BOOT_GENERATION = 16  # generation of the live booted deployment (bdfa8f79...) /
 ARTIFACTS = 573
 ENTRIES = 141
 STAGE_INPUT = "inputs/generation18-staging-request.json"
-REVIEWED_REQUEST_SHA256 = "d33d577db9f9cc3cee6a7b8ee285f9522676be3d2149ba80e695470f2c494790"
+REVIEWED_REQUEST_SHA256 = "f3643612970d7270cd33842e959ba637de9613fdd861edafdc0bf2c5471c5adb"
 TARGET_OBJECT_SHA256 = "aa47f4d19bb9092894a56e76d70322a2afd4c860378e0627e4e5c0db25ce4dd0"
 # Reviewed Python source closure (REVIEWED_SOURCE_FILES.json): 27 files matching gen16-boot-r1 artifacts.
 SOURCE_FILES = 27
