@@ -1,0 +1,24 @@
+{
+  "pins": {
+    "ak_pub_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqUQppptKULy7eFlKNMVv\ncyfLrcYJy6d4oNIWdWCHfQsCoSar2whceUboLpbGZENLvxCkStns1nQjec3xixJa\n+aPmNf5d3qMwuL8+3JajdAncDdaQPD71EmAZ41/wi9Ab2IQ88PuA9wK9Otswe+vK\naQJEHAoGz+WyQ2/EfzZoRs1SnVa4vx/pYELuU2n/z0Q7qzS68D4HqveJl5MBG8+R\nUkjvRbH709X0ft0Jt6lMmdIkcWJT9Km6jY32KtVwe/ZXgk439uY8qQ2KCK2jQHHU\n/kt6xwM1YVDPCzzeIqIO2cIfi4OBUmH1hMBRSsycUBJ5/K50STCh8d8B0xVEh9po\nXwIDAQAB\n-----END PUBLIC KEY-----\n",
+    "baseline": {
+      "0": "a1686da80a7d5df0d21fc98f7133241ed6b1c37ecd870bc901f0e3a91783effd",
+      "1": "218d0a95a020670107b4d49bd2605e572c246b328d10e7747e3d08649f5a2c18",
+      "11": "7c4919b6e8951898640fd7ec46fb2726fbeed3d0ef0b341a4cb8603fe3f15863",
+      "4": "57e9c414dd1ee70e21adbbd6825c3c79a0ffc5db899dcfee36e7c95b76cedf98",
+      "7": "c7ef23e209ab01a137b44fef055cb3f4fc5bb7e1773d5351f6e2f81b23536e76",
+      "8": "6290ed3745c6e19d6ec7f45e6e2f0194f0d0d3d7149369a76538ca6043a901b9",
+      "9": "d222c07a1fea05d7c542ae16357072abc6b6a29a38787b9a3b1bcc8d20a28438"
+    },
+    "baseline_sha256": "6b0ed921823b36bf43a442cfe3990689ccb03acc51f7cf8593060d6f9ee71533",
+    "boot_deployment_fields_sha256": "bdfa8f79f0c294796b6dec65341dc368283e5019a6282f3acdd9de4ef6cbe8b0",
+    "ek_pub_sha256": "ea32377295f9867a4562d9c3972fd260669e40f86c64c822aa18dbd28f5a593c",
+    "enrollment_sha256": "8325bd6dd20d712c25741b378128b6169a7a60d841382460c5ff3b6249afe674",
+    "quorum_policy_sha256": "67a812431fb745aaf0796240e4ff45793a8f163d55a1204849c78ac6e9467efe",
+    "release_id": "gen16-boot-r1"
+  },
+  "witness": {
+    "key_id": "a90a972bf04f38b05504b913e2603da682bcf55b7c8ac0b84d47660ea032074a",
+    "witness_id": "github:Byron2306.arda-pq-witnesses.admission"
+  }
+}
