@@ -13,8 +13,8 @@ from tools import gen14_permit_authority as pa
 ROOT = Path(__file__).resolve().parents[1]
 CTX, CERT, BUNDLE = "a" * 64, "b" * 64, "c" * 64
 BOOT = "ae384e3f-5809-47e8-ad15-6f26fed88302"
-PLAN = {"action": "activate", "scope_id": 50797, "scope_path": pa.RING, "generation": 16,
-        "prior_generation": 15, "node_id": "debian",
+PLAN = {"action": "activate", "scope_id": 50797, "scope_path": pa.RING, "generation": 18,
+        "prior_generation": 16, "node_id": "debian",
         "manifest_id": "measured-" + "1" * 32, "manifest_digest": "sha256:" + "2" * 64}
 
 
@@ -98,7 +98,7 @@ class PermitTests(unittest.TestCase):
             self.issue(ttl=301)
         for k, v in (("generation", 15), ("prior_generation", 12), ("action", "rollback"),
                      ("scope_path", "/sys/fs/cgroup/x"), ("node_id", "acer")):
-            with self.assertRaisesRegex(ValueError, "plan_not_gen15_to_gen16"):
+            with self.assertRaisesRegex(ValueError, "plan_not_gen16_to_gen18"):
                 self.issue(plan=dict(PLAN, **{k: v}))
         with self.assertRaisesRegex(ValueError, "plan_fields"):
             self.issue(plan=dict(PLAN, extra=1))
