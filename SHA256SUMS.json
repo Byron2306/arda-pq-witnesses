@@ -34,7 +34,7 @@
   "providers/hf/Dockerfile": "86267878ef5265a818c658256a5185f15f8311957d8a7b5779e2120b4bb261cb",
   "providers/hf/SPACE_README.md": "d6343b1ac08974beeeff0ff78740e622181b97a31d13c3612a96df69cc5e2141",
   "providers/public-r13/ak-public.pem": "9166bdc573f4d621d7ae7814afe15e98456a8b767de4116f1feebbb74d7ca25f",
-  "providers/public-r13/approved-pcrs.json": "420aa9d1716078125103f50834bd35bc36603a1e59168fb4f020c4b98501ef5c",
+  "providers/public-r13/approved-pcrs.json": "9b779c62393de838b483f87ed934b2f045aaf91975e3eb0f79da699385ef8ade",
   "providers/public-r13/verifier-public.pem": "0996ca623fb613298191cf2cdd3a8b5fa4753c3d8fb780a619718cacb71424bd",
   "r13-source/README.md": "2da69e8977881f457fd644f356ed18aa372f0d5d3775eea9b0753481d022e3c5",
   "r13-source/attest_cloud.py": "bab66cd9010ff7ff2ba67622bc8928a1aef5d726ef4892e6f05e7f08e28f4b39",

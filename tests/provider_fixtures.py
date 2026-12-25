@@ -12,7 +12,7 @@ class ProviderFixtures:
     def start(cls):
         pq.QuorumTests.setUpClass();att.R13BridgeTests.setUpClass()
         cls.policy_bytes=q.canonical(pq.QuorumTests.policy)
-        stage=q.strict_load((ROOT/'inputs/generation16-staging-request.json').read_bytes());d=stage['deployment']
+        stage=q.strict_load((ROOT/'inputs/generation18-staging-request.json').read_bytes());d=stage['deployment']
         for k,v in att.R13BridgeTests.pins.items():
             if k in ('verifier_spki_sha256','ak_spki_sha256','policy_sha256'):d['r13_'+k]=v
         cls.stage_bytes=q.canonical(stage);cls.stage_pin=q.sha(cls.stage_bytes)

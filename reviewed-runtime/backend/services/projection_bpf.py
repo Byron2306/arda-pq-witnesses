@@ -59,6 +59,49 @@ def map_info(fd):
             'value_size': value_size, 'capacity': capacity, 'flags': flags, 'name': name}
 
 
+
+# Linux 6.12 UAPI. Keep the pinned-link read independent of bpftool's
+# single-object output/exit-status handling.
+_BPF_OBJ_GET = 7
+_BPF_OBJ_GET_INFO_BY_FD = 15
+_BPF_LINK_TYPE_TRACING = 2
+_BPF_LSM_MAC = 27
+_BPF_LINK_INFO_TRACING_END = 28
+
+
+def verify_pinned_lsm_link(path, *, expected_link_id, expected_program_id):
+    """Reopen the exact pin and verify the kernel's tracing/LSM link identity."""
+    for identity in (expected_link_id, expected_program_id):
+        _need(type(identity) is int and 0 < identity <= 0xffffffff,
+              'invalid_expected_authority_link_identity')
+    name = os.fsencode(path)
+    _need(name.startswith(b'/') and b'\0' not in name, 'invalid_authority_link_pin_path')
+    pathname = ctypes.create_string_buffer(name)
+    obj = ctypes.create_string_buffer(16)
+    # Leave file_flags zero: Linux link FDs do not accept BPF_F_RDONLY.
+    struct.pack_into('<Q', obj, 0, ctypes.addressof(pathname))
+    fd = _invoke(_BPF_OBJ_GET, obj)
+    try:
+        # Info-by-FD uses the object's actual type to pick a struct. Never
+        # interpret map or program info as link info, even if IDs coincide.
+        _need(os.readlink(f'/proc/self/fd/{fd}') == 'anon_inode:bpf-link',
+              'authority_pin_is_not_bpf_link')
+        info = ctypes.create_string_buffer(256)
+        attr = ctypes.create_string_buffer(16)
+        struct.pack_into('<IIQ', attr, 0, fd, len(info), ctypes.addressof(info))
+        _invoke(_BPF_OBJ_GET_INFO_BY_FD, attr)
+        info_len = struct.unpack_from('<I', attr, 4)[0]
+        _need(_BPF_LINK_INFO_TRACING_END <= info_len <= len(info),
+              'authority_pin_link_info_size')
+        link_type, link_id, program_id = struct.unpack_from('<III', info, 0)
+        attach_type = struct.unpack_from('<I', info, 16)[0]
+        _need(link_type == _BPF_LINK_TYPE_TRACING and attach_type == _BPF_LSM_MAC
+              and link_id == expected_link_id and program_id == expected_program_id,
+              'authority_pin_readback')
+    finally:
+        os.close(fd)
+
+
 def _element_attr(fd, key, value=None):
     key_buffer = ctypes.create_string_buffer(key, len(key))
     value_buffer = ctypes.create_string_buffer(value, len(value)) if value is not None else None

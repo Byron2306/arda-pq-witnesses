@@ -15,7 +15,7 @@ class ProviderRuntimeTests(unittest.TestCase):
     def tearDownClass(cls):F.stop()
     def setup_runtime(self,provider):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);root=Path(tmp.name)
-        (root/'inputs').mkdir();(root/'inputs/generation16-staging-request.json').write_bytes(F.stage_bytes)
+        (root/'inputs').mkdir();(root/'inputs/generation18-staging-request.json').write_bytes(F.stage_bytes)
         public=root/'providers/public-r13';public.mkdir(parents=True)
         (public/'verifier-public.pem').write_bytes(att.R13BridgeTests.public)
         (public/'ak-public.pem').write_bytes(att.R13BridgeTests.ak_public)
