@@ -29,8 +29,8 @@ import os
 from pathlib import Path
 import re
 
-TARGET_GENERATION = 16  # must equal arda_quorum.generation.TARGET
-PRIOR_GENERATION = 15   # must equal arda_quorum.generation.PRIOR
+TARGET_GENERATION = 18  # must equal arda_quorum.generation.TARGET
+PRIOR_GENERATION = 16   # must equal arda_quorum.generation.PRIOR
 import subprocess
 import sys
 import tempfile
@@ -43,9 +43,9 @@ WORKFLOW = "arda-gen14-permit.yml"
 KEY_SECRET = "ARDA_GEN14_PERMIT_ED25519_PKCS8_B64"
 RUN_TITLE = "ARDA Gen14 permit "
 # The two domains below must equal tools/production_admission.py (cross-checked in tests).
-ID_DOMAIN = b"ARDA/GEN16/ADMISSION-PERMIT/v1\0"
-SIGNING_DOMAIN = b"ARDA/GEN16/ADMISSION-AUTHORIZATION/v1\0"
-SCHEMA = "arda.gen16.admission_permit.v1"
+ID_DOMAIN = b"ARDA/GEN18/ADMISSION-PERMIT/v1\0"
+SIGNING_DOMAIN = b"ARDA/GEN18/ADMISSION-AUTHORIZATION/v1\0"
+SCHEMA = "arda.gen18.admission_permit.v1"
 RING = "/sys/fs/cgroup/system.slice/arda-ring0.service"
 NODE = "debian"
 PLAN_FIELDS = frozenset({"action", "scope_id", "scope_path", "generation", "prior_generation",
@@ -58,8 +58,8 @@ MIN_TTL = 30
 MIN_WINDOW = 5  # a permit clipped to not_after must still leave this many seconds
 INBOX_PREFIX = "arda-gen14-permit-inbox/"
 INBOX_FILE = "permit-request.json"
-INBOX_SCHEMA = "arda.gen16.permit_inbox.v1"
-READY_SCHEMA = "arda.gen16.permit_ready.v1"
+INBOX_SCHEMA = "arda.gen18.permit_inbox.v1"
+READY_SCHEMA = "arda.gen18.permit_ready.v1"
 INBOX_REQUEST_FIELDS = frozenset({"certificate_sha256", "rekor_bundle_sha256", "permit_id", "not_after"})
 INBOX_DEADLINE = 540
 ARTIFACT_PREFIX = "arda-gen14-admission-permit-"
@@ -117,7 +117,7 @@ def check_plan(plan):
             and type(plan["manifest_id"]) is str
             and re.fullmatch(r"measured-[0-9a-f]{32}", plan["manifest_id"])
             and type(plan["manifest_digest"]) is str
-            and re.fullmatch(r"sha256:[0-9a-f]{64}", plan["manifest_digest"]), "plan_not_gen15_to_gen16")
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", plan["manifest_digest"]), "plan_not_gen16_to_gen18")
     return plan
 
 
