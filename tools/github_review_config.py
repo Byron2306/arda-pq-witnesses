@@ -20,7 +20,7 @@ def validate(env):
     assert hashlib.sha256(policy).hexdigest()==config['policy_file_sha256']==POLICY
     assert env['GITHUB_SHA']==env['ARDA_APPROVED_COMMIT_SHA']
     assert config['runtime_identity']==dict(repository='Byron2306/arda-pq-witnesses',workflow_ref=env['GITHUB_WORKFLOW_REF'],commit_sha=env['GITHUB_SHA'])
-    assert env['GITHUB_WORKFLOW_REF']=='Byron2306/arda-pq-witnesses/.github/workflows/arda-pq-review.yml@refs/heads/arda/gen19-epoch3-rebind-20261225'
+    assert env['GITHUB_WORKFLOW_REF']=='Byron2306/arda-pq-witnesses/.github/workflows/arda-pq-review.yml@refs/heads/arda/gen19-actus-sovereignus-20261226'
     return config_raw,policy
 
 def main():
