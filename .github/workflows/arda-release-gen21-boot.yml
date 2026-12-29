@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Sign the fixed reviewed Gen21 boot profile (measured generation 21, 24h validity)
+      - name: Sign the fixed reviewed Gen21 boot profile (measured generation 21, 720h validity)
         env:
           ARDA_RELEASE_ENABLED: ${{ vars.ARDA_RELEASE_ENABLED }}
           ARDA_RELEASE_APPROVED_COMMIT: ${{ vars.ARDA_RELEASE_APPROVED_COMMIT }}
