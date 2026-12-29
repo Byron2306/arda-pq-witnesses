@@ -9,8 +9,12 @@ release-tree artifacts plus the 5 GEN21 overlay files (578 total).
 Differences from the GEN20 signer, all deliberate:
 - The reviewed template is a COMMITTED repository file (inputs/generation21-boot-template.json),
   pinned by TEMPLATE_PIN, instead of an environment template secret. No new secret is needed.
-- The validity window is FIXED at VALID_HOURS = 24 hours (short-lived Gate 7 envelope), not taken
-  from the shared ARDA_GEN12_RELEASE_VALID_HOURS variable.
+- The validity window is FIXED at VALID_HOURS = 720 hours (30 days, the same window the GEN20
+  boot envelope received from ARDA_GEN12_RELEASE_VALID_HOURS=720), not taken from the shared
+  ARDA_GEN12_RELEASE_VALID_HOURS variable. 720 hours is the maximum lifetime accepted by
+  valid_window (MAX_LIFETIME = 30 * 86400) and by the ring-0 verifier deployment_profile.py
+  (expires_at - issued_at <= 30*86400). The first GEN21 envelope (24h) was the short-lived
+  Gate 7 envelope; this longer-lived re-signing keeps GEN21 production admission past its expiry.
 - production_admission_authorized must be True (records the Gate 7 authorization; ring-0 only
   type-checks this field).
 Uses the existing enrolled Gen12 release key (pin 49a41a66...). FAIL-CLOSED on every pin."""
@@ -50,7 +54,7 @@ GEN21_OVERLAY = (
     "/usr/local/libexec/arda/gen21/r7_witness_correspondence.py",
 )
 GEN21_MACHINE_ID_SHA256 = "c3cf4096d2202a0803df0d6fbae99e030a8165937466a85c8534ef1b9d6be198"
-VALID_HOURS = 24
+VALID_HOURS = 720
 LEGACY_PEM_PIN = "b8119d39f6d27567f641f5d9a603074a30f31e4e55c2e06af536b9febaf69253"
 DOMAIN = b"ARDA/BOOT-DEPLOYMENT/v1\0"
 SCHEMA = "arda.gen21.detached-boot-signature.v1"
@@ -253,7 +257,7 @@ def main():
         result = issue(p, der, os.environ.get("ARDA_GEN12_RELEASE_PUBLIC_PEM_SHA256", ""),
                        str(VALID_HOURS), temp=temp)
         write_new(args.output, canonical(result) + b"\n")
-        print("GEN21_BOOT_SIGNATURE=ISSUED PRODUCTION_ADMISSION_AUTHORIZED=true VALID_HOURS=24")
+        print("GEN21_BOOT_SIGNATURE=ISSUED PRODUCTION_ADMISSION_AUTHORIZED=true VALID_HOURS=720")
     elif args.mode == "assemble":
         p = template(canonical(parse(load_file(args.request))["boot_deployment_fields"]))
         result = assemble(p, parse(load_file(args.receipt, 4096)),
