@@ -3,7 +3,7 @@
 
 GEN21 QUALIFICATIO FINALIS, Gate 7 authorized by Byron Bunt on 2026-12-29 17:52 SAST
 ("authorize gate 7 with gen20 fallback"). Binds node debian, the Lenovo machine-id, measured
-generation 21 manifest measured-7fe26d8ae3c94d17b66b50ca65bd98d4 and its digest, the 573 GEN20
+generation 21 manifest measured-06229f16be3d4024842d55afbd97017e and its digest, the 573 GEN20
 release-tree artifacts plus the 5 GEN21 overlay files (578 total).
 
 Differences from the GEN20 signer, all deliberate:
@@ -35,10 +35,10 @@ TEMPLATE_FILE = Path(__file__).resolve().parents[1] / "inputs" / "generation21-b
 # GEN21 template = GEN20 signed envelope payload (template ab948f23) minus deployment_id/issued_at/expires_at,
 # with generation 21, the GEN21 manifest id/digest, production_admission_authorized=true, and the 5 GEN21
 # overlay files added to artifacts (573 + 5 = 578).
-TEMPLATE_PIN = "1765c01ae130cb4a953e1eab97d9ad7749af62663c64c8ecfaf01c6cee013ebe"
+TEMPLATE_PIN = "3a21f02cf3240121c9fb57af21db2261fdefed0bd5078ab1e488d1247e1f7846"
 GEN21_R13_POLICY = "2eaee1f0e1102d314ac3e80e94a68b73ca45a7358246b9680068bb9cb2ddb580"
-GEN21_MANIFEST_ID = "measured-7fe26d8ae3c94d17b66b50ca65bd98d4"
-GEN21_MANIFEST_DIGEST = "sha256:fe5597402e1aa06d0eaa914f77c2a78ed90ccbd8f417ef287433b8eddc9126dd"
+GEN21_MANIFEST_ID = "measured-06229f16be3d4024842d55afbd97017e"
+GEN21_MANIFEST_DIGEST = "sha256:5f7aac4aba88c8513caa524ef339d29c134caa5a73d68f1c9325f03750552ec0"
 GEN21_BASE_LOADER = "/usr/lib/arda/releases/gen17-foedus-r1/arda_os/backend/services/bpf/foedus_gen17_loader"
 GEN21_BASE_OBJECT = "/usr/lib/arda/releases/gen17-foedus-r1/arda_os/backend/services/bpf/arda_physical_lsm.foedus-gen17.o"
 GEN21_ARTIFACTS = 578
