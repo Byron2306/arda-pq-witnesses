@@ -39,19 +39,21 @@ TEMPLATE_FILE = Path(__file__).resolve().parents[1] / "inputs" / "generation21-b
 # GEN21 template = GEN20 signed envelope payload (template ab948f23) minus deployment_id/issued_at/expires_at,
 # with generation 21, the GEN21 manifest id/digest, production_admission_authorized=true, and the 5 GEN21
 # overlay files added to artifacts (573 + 5 = 578).
-TEMPLATE_PIN = "3a21f02cf3240121c9fb57af21db2261fdefed0bd5078ab1e488d1247e1f7846"
+TEMPLATE_PIN = "c59558edd09ac7a04707169884b41b6650534bcd1b9bc7c986df3883682221b6"
 GEN21_R13_POLICY = "2eaee1f0e1102d314ac3e80e94a68b73ca45a7358246b9680068bb9cb2ddb580"
-GEN21_MANIFEST_ID = "measured-06229f16be3d4024842d55afbd97017e"
-GEN21_MANIFEST_DIGEST = "sha256:5f7aac4aba88c8513caa524ef339d29c134caa5a73d68f1c9325f03750552ec0"
+GEN21_MANIFEST_ID = "measured-2103c469d737433d934ed0438c3330aa"
+GEN21_MANIFEST_DIGEST = "sha256:afe60e2de63d39156e62232837460294d5b1379c1f0d7596daac31dddc366e90"
 GEN21_BASE_LOADER = "/usr/lib/arda/releases/gen17-foedus-r1/arda_os/backend/services/bpf/foedus_gen17_loader"
 GEN21_BASE_OBJECT = "/usr/lib/arda/releases/gen17-foedus-r1/arda_os/backend/services/bpf/arda_physical_lsm.foedus-gen17.o"
-GEN21_ARTIFACTS = 578
+GEN21_ARTIFACTS = 580
 GEN21_OVERLAY = (
     "/usr/local/libexec/arda/gen21/publication_boundary.py",
     "/usr/local/libexec/arda/gen21/gen21_consumer_delegation.py",
     "/usr/local/libexec/arda/gen21/incremental_root.py",
     "/usr/local/libexec/arda/gen21/r7_key_transition_qualification.py",
     "/usr/local/libexec/arda/gen21/r7_witness_correspondence.py",
+    "/usr/local/libexec/arda/gen21/delta.py",
+    "/usr/local/libexec/arda/gen21/__init__.py",
 )
 GEN21_MACHINE_ID_SHA256 = "c3cf4096d2202a0803df0d6fbae99e030a8165937466a85c8534ef1b9d6be198"
 VALID_HOURS = 720
